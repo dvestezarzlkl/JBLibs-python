@@ -1,4 +1,6 @@
-__version__ = "1.2.35"
+__version__ = "1.2.36"
+
+# 1.2.36: SambaVault CIFS waits for smbd.service at boot; unchanged Apply migrates legacy managed fstab entries without disconnecting mounted targets
 
 # 1.2.35: fs_utils supports legacy lsblk without MOUNTPOINTS/PTUUID and backfills PTUUID through blkid
 # 1.2.34: shared terminal() command console with dynamic header/footer, static title, context callbacks, declarative prefix dispatch/help and isolated history

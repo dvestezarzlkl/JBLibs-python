@@ -2,6 +2,7 @@ from libs.JBLibs.helper import getLogger
 log = getLogger("sambaPoint")
 
 import os,re,pwd,time,grp,subprocess,socket,secrets
+import shutil,tempfile
 from ..systemdService import c_service
 from .mountPoint import sftpUserMountpoint
 import threading
@@ -39,6 +40,7 @@ class smbHelp:
     """Hloubka vnořené dávky změn; post-processing proběhne až při návratu na nulu."""
     lastError:Exception|None = None
     """Poslední konkrétní chyba nejvyšší Samba/CIFS batch transakce."""
+    CIFS_BOOT_DEPENDENCY:str = "x-systemd.requires=smbd.service"
     CIFS_MOUNT_RETRY_COUNT:int = 20
     """Počet opakování transientního CIFS ENOENT po reloadu Samba."""
     CIFS_MOUNT_RETRY_DELAY:float = 0.25
@@ -545,6 +547,8 @@ class smbHelp:
         
         # options=f"credentials={SMB_CRED_FILE},uid={uid},gid={gid},rw,iocharset=utf8,file_mode=0770,dir_mode=0770"
         options=f"credentials={SMB_CRED_FILE},uid=0,gid=0,rw,iocharset=utf8,file_mode=0777,dir_mode=0777"
+        if smbHelp._isManagedCIFSSource(cifs_path):
+            options += "," + smbHelp.CIFS_BOOT_DEPENDENCY
         fstab_line=f"{cifs_path} {target} cifs {options} 0 0 " +smbHelp.getCifsCommnet(base_share_name, for_user)
         return fstab_line
 
@@ -606,6 +610,72 @@ class smbHelp:
         if not smbHelp._isManagedCIFSSource(source):
             return None
         return source.rstrip("/").rsplit("/", 1)[-1]
+
+    @staticmethod
+    def _withCIFSBootDependency(line:str)->str:
+        """Migrate only app-owned loopback CIFS fstab records, preserving all other bytes."""
+        match = re.match(
+            r"^[ \t]*(\S+)[ \t]+\S+[ \t]+cifs[ \t]+(\S+)"
+            r"[ \t]+\d+[ \t]+\d+[ \t]+(#.*?)[ \t]*(?:\r?\n)?$",
+            line
+        )
+        if not match:
+            return line
+        source, options, comment = match.groups()
+        share_name = smbHelp._managedCIFSShareName(source)
+        if not share_name or comment != f"# Samba SFTP mount {share_name} do not modify or remove":
+            return line
+        dependency = smbHelp.CIFS_BOOT_DEPENDENCY
+        if dependency in options.split(","):
+            return line
+        start, end = match.span(2)
+        return line[:start] + options + "," + dependency + line[end:]
+
+    @staticmethod
+    def migrateManagedCIFSBootDependencies(fstab_file:str="/etc/fstab")->bool:
+        """Persist boot ordering for legacy managed records; never unmount or reload Samba."""
+        path = os.path.realpath(fstab_file)
+        try:
+            with open(path, "r", encoding="utf-8", errors="surrogateescape", newline="") as src:
+                original_stat = os.fstat(src.fileno())
+                original = src.readlines()
+        except FileNotFoundError:
+            return False
+
+        migrated = [smbHelp._withCIFSBootDependency(line) for line in original]
+        if migrated == original:
+            return False
+
+        # Stage a complete replacement on the same filesystem. Retain the original
+        # owner, permissions and filesystem metadata (including ACLs where supported).
+        staged_path = None
+        try:
+            with tempfile.NamedTemporaryFile(
+                mode="w", encoding="utf-8", errors="surrogateescape", newline="",
+                prefix=".fstab.sftp-", dir=os.path.dirname(path), delete=False
+            ) as staged:
+                staged_path = staged.name
+                staged_stat = os.fstat(staged.fileno())
+                if (staged_stat.st_uid, staged_stat.st_gid) != (original_stat.st_uid, original_stat.st_gid):
+                    os.fchown(staged.fileno(), original_stat.st_uid, original_stat.st_gid)
+                shutil.copystat(path, staged_path)
+                staged.writelines(migrated)
+                staged.flush()
+                os.fsync(staged.fileno())
+
+            current = os.stat(path)
+            if (current.st_dev, current.st_ino, current.st_size, current.st_mtime_ns, current.st_ctime_ns) != (
+                original_stat.st_dev, original_stat.st_ino, original_stat.st_size,
+                original_stat.st_mtime_ns, original_stat.st_ctime_ns
+            ):
+                raise RuntimeError("fstab changed concurrently; refusing to overwrite it.")
+            os.replace(staged_path, path)
+        finally:
+            if staged_path and os.path.exists(staged_path):
+                os.unlink(staged_path)
+
+        log.info("Added smbd.service boot dependencies to managed SambaVault CIFS fstab entries.")
+        return True
 
     @staticmethod
     def getMountedManagedCIFS()->list[tuple[str, str]]:
@@ -821,11 +891,16 @@ class smbHelp:
         """
         smbHelp.lastError = None
         pending = smbHelp.requireSambaRestart or bool(smbHelp.toMount) or bool(smbHelp.toRemove)
-        if not pending:
-            log.info("Samba/CIFS post-processing: no pending changes.")
-            return True
-
         try:
+            # Even an unchanged Apply skips already-mounted points. Upgrade their
+            # persistent fstab entries here at the outermost batch boundary.
+            migrated = smbHelp.migrateManagedCIFSBootDependencies()
+            if not pending:
+                if migrated and not smbHelp.reloadSystemdDaemon():
+                    raise RuntimeError("Failed to reload systemd after CIFS boot dependency migration.")
+                log.info("Samba/CIFS post-processing: no pending mount changes.")
+                return True
+
             mounted_mounts = smbHelp.getMountedManagedCIFS()
             configured_mounts = smbHelp.getConfiguredManagedCIFS()
             configured_targets = {target for _, target in configured_mounts}

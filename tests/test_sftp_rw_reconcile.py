@@ -68,6 +68,57 @@ class SambaReadOnlyStateTests(unittest.TestCase):
                 )
 
 
+class SambaBootDependencyTests(unittest.TestCase):
+    def setUp(self):
+        self.help = samba_module.smbHelp
+        self.help.requireSambaRestart = False
+        self.help.toMount.clear()
+        self.help.toRemove.clear()
+        self.help.toCloseShares.clear()
+
+    def test_new_loopback_entry_requires_smbd_only_for_local_host(self):
+        with patch.object(samba_module.pwd, "getpwnam", return_value=types.SimpleNamespace(pw_uid=1000)), patch.object(samba_module.grp, "getgrnam", return_value=types.SimpleNamespace(gr_gid=1000)):
+            for host in ("127.0.0.1", "localhost"):
+                line = self.help.getCIFSLine("alice", "docs", "/jail/alice/docs", "alice", "alice", host)
+                self.assertEqual(line.split()[3].split(",").count(self.help.CIFS_BOOT_DEPENDENCY), 1)
+            remote = self.help.getCIFSLine("alice", "docs", "/jail/alice/docs", "alice", "alice", "192.0.2.1")
+            self.assertNotIn(self.help.CIFS_BOOT_DEPENDENCY, remote)
+
+    def test_migration_preserves_options_unmanaged_lines_and_is_idempotent(self):
+        local = "//127.0.0.1/sftp_mount_alice_docs\t/jail/alice/docs cifs credentials=/etc/samba/.smb_sftp_creds,rw,nosuid 0 0 # Samba SFTP mount sftp_mount_alice_docs do not modify or remove\r\n"
+        localhost = local.replace("127.0.0.1", "localhost")
+        remote = local.replace("127.0.0.1", "192.0.2.1")
+        unmarked = local.split(" #", 1)[0] + "\n"
+        mismatched = local.replace("mount sftp_mount_alice_docs", "mount sftp_mount_other")
+        commented = "# " + local
+        bind = "/srv/data /jail/data none bind 0 0\n"
+        original = local + remote + unmarked + mismatched + commented + bind + localhost.rstrip("\r\n")
+        expected = local.replace("rw,nosuid", "rw,nosuid," + self.help.CIFS_BOOT_DEPENDENCY) + remote + unmarked + mismatched + commented + bind + localhost.rstrip("\r\n").replace("rw,nosuid", "rw,nosuid," + self.help.CIFS_BOOT_DEPENDENCY)
+        with tempfile.TemporaryDirectory() as tmp:
+            fstab = Path(tmp, "fstab")
+            fstab.write_bytes(original.encode())
+            fstab.chmod(0o640)
+            self.assertTrue(self.help.migrateManagedCIFSBootDependencies(str(fstab)))
+            self.assertEqual(fstab.read_bytes(), expected.encode())
+            self.assertEqual(fstab.stat().st_mode & 0o777, 0o640)
+            self.assertFalse(self.help.migrateManagedCIFSBootDependencies(str(fstab)))
+            self.assertEqual(fstab.read_bytes(), expected.encode())
+
+    def test_unchanged_apply_migrates_without_mount_or_samba_operations(self):
+        with patch.object(self.help, "migrateManagedCIFSBootDependencies", return_value=True) as migrate, patch.object(self.help, "reloadSystemdDaemon", return_value=True) as reload_systemd, patch.object(self.help, "unmountManagedCIFS") as unmount, patch.object(self.help, "mountConfiguredManagedCIFS") as mount, patch.object(samba_module, "reloadSambaService") as reload_samba:
+            self.assertTrue(self.help.finalizeMountpointChanges())
+            migrate.assert_called_once_with()
+            reload_systemd.assert_called_once_with()
+            unmount.assert_not_called()
+            mount.assert_not_called()
+            reload_samba.assert_not_called()
+
+    def test_repeated_unchanged_apply_does_not_reload(self):
+        with patch.object(self.help, "migrateManagedCIFSBootDependencies", return_value=False), patch.object(self.help, "reloadSystemdDaemon") as reload_systemd:
+            self.assertTrue(self.help.finalizeMountpointChanges())
+            reload_systemd.assert_not_called()
+
+
 class SambaBatchTransactionTests(unittest.TestCase):
     def setUp(self):
         samba_module.smbHelp._batchDepth = 0
