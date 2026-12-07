@@ -5,12 +5,15 @@ No function in this module changes accounts, PAM, sudoers or sshd.
 from __future__ import annotations
 
 from dataclasses import dataclass
+import base64
 import glob
 import grp
+import hashlib
 import os
 from pathlib import Path
 import pwd
 import re
+import shlex
 import subprocess
 from typing import Iterable
 
@@ -20,6 +23,17 @@ class PasswordState:
     code: str
     has_password: bool | None
     locked: bool | None
+
+
+@dataclass(frozen=True)
+class AuthorizedKeyEntry:
+    line_no: int
+    key_type: str
+    fingerprint: str
+    comment: str
+    options: str
+    line: str
+    valid: bool
 
 
 @dataclass(frozen=True)
@@ -60,24 +74,76 @@ def _run(args: list[str], *, timeout: int = 10) -> subprocess.CompletedProcess[s
     )
 
 
-def authorized_key_count(username: str) -> int:
+def _authorized_key_type(token: str) -> bool:
+    return token.startswith(("ssh-", "ecdsa-", "sk-"))
+
+
+def _authorized_key_entry(raw: str, line_no: int) -> AuthorizedKeyEntry | None:
+    line = raw.strip()
+    if not line or line.startswith("#"):
+        return None
+    try:
+        fields = shlex.split(line, posix=True)
+    except ValueError:
+        fields = []
+    for index in range(max(0, len(fields) - 1)):
+        key_type = fields[index]
+        if not _authorized_key_type(key_type):
+            continue
+        encoded = fields[index + 1]
+        try:
+            padding = "=" * (-len(encoded) % 4)
+            blob = base64.b64decode(encoded + padding, validate=True)
+        except (ValueError, TypeError):
+            continue
+        fingerprint = "SHA256:" + base64.b64encode(
+            hashlib.sha256(blob).digest()
+        ).decode("ascii").rstrip("=")
+        return AuthorizedKeyEntry(
+            line_no=line_no,
+            key_type=key_type,
+            fingerprint=fingerprint,
+            comment=" ".join(fields[index + 2:]),
+            options=" ".join(fields[:index]),
+            line=line,
+            valid=True,
+        )
+    return AuthorizedKeyEntry(
+        line_no=line_no,
+        key_type="UNKNOWN",
+        fingerprint="",
+        comment="",
+        options="",
+        line=line,
+        valid=False,
+    )
+
+
+def list_authorized_keys(username: str) -> tuple[AuthorizedKeyEntry, ...]:
+    """Read the effective authorized_keys file without changing it."""
     try:
         entry = pwd.getpwnam(username)
     except KeyError:
-        return 0
+        return ()
     path = Path(entry.pw_dir) / ".ssh" / "authorized_keys"
     try:
         if path.is_symlink() or not path.is_file():
-            return 0
-        count = 0
-        for raw in path.read_text(encoding="utf-8", errors="replace").splitlines():
-            line = raw.strip()
-            if not line or line.startswith("#"):
-                continue
-            count += 1
-        return count
+            return ()
+        result: list[AuthorizedKeyEntry] = []
+        for line_no, raw in enumerate(
+            path.read_text(encoding="utf-8", errors="replace").splitlines(),
+            start=1,
+        ):
+            item = _authorized_key_entry(raw, line_no)
+            if item is not None:
+                result.append(item)
+        return tuple(result)
     except OSError:
-        return 0
+        return ()
+
+
+def authorized_key_count(username: str) -> int:
+    return len(list_authorized_keys(username))
 
 
 def password_state(username: str) -> PasswordState:

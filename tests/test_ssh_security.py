@@ -37,6 +37,30 @@ class SshSecurityAuditTests(unittest.TestCase):
             with patch.object(sec.pwd, "getpwnam", return_value=entry):
                 self.assertEqual(sec.authorized_key_count("alice"), 2)
 
+    def test_list_authorized_keys_parses_options_fingerprint_and_comment(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            home = Path(tmp)
+            ssh = home / ".ssh"
+            ssh.mkdir()
+            (ssh / "authorized_keys").write_text(
+                '# ignored\n'
+                'command="echo hi",no-port-forwarding ssh-ed25519 AAAA alice@example\n'
+                'not-a-valid-key entry\n',
+                encoding="utf-8",
+            )
+            entry = SimpleNamespace(pw_dir=str(home))
+            with patch.object(sec.pwd, "getpwnam", return_value=entry):
+                rows = sec.list_authorized_keys("alice")
+            self.assertEqual(len(rows), 2)
+            self.assertTrue(rows[0].valid)
+            self.assertEqual(rows[0].line_no, 2)
+            self.assertEqual(rows[0].key_type, "ssh-ed25519")
+            self.assertTrue(rows[0].fingerprint.startswith("SHA256:"))
+            self.assertEqual(rows[0].comment, "alice@example")
+            self.assertIn("no-port-forwarding", rows[0].options)
+            self.assertFalse(rows[1].valid)
+            self.assertEqual(rows[1].key_type, "UNKNOWN")
+
     def test_managed_key_include_uses_resolved_authorized_keys_path(self):
         with tempfile.TemporaryDirectory() as tmp:
             home = Path(tmp) / "root-home"
