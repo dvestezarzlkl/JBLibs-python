@@ -22,7 +22,8 @@ input_module = importlib.import_module(f"{PACKAGE_NAME}.input")
 
 class IpCidrInputTests(unittest.TestCase):
     def _choice(self, action: str, data=None):
-        item = input_module.select_item(action, data=data if data is not None else action)
+        payload = data if data is not None else (action, None)
+        item = input_module.select_item(action, data=payload)
         return input_module.selectReturn(item, 80)
 
     def test_normalize_ip_cidr(self):
