@@ -658,6 +658,52 @@ class sshMng:
         return None
        
     @staticmethod
+    def setSystemUserPwdLocked(
+        username: str,
+        locked: bool = True,
+    ) -> Union[str, None]:
+        """Lock or unlock the Unix password hash for an existing system user.
+
+        Locking uses passwd -l. It does not remove SSH keys and it does not
+        edit sshd PasswordAuthentication policy. Unlocking uses passwd -u;
+        the system command will fail safely when no usable password hash exists.
+
+        Returns an error string on failure and None on success.
+        """
+        if not userExists(username):
+            return TXT_ERROR_OCCURRED
+        if not isinstance(locked, bool):
+            raise TypeError("locked must be bool")
+        action = "-l" if locked else "-u"
+        try:
+            subprocess.run(
+                ["passwd", action, username],
+                check=True,
+                capture_output=True,
+                text=True,
+            )
+        except (OSError, subprocess.CalledProcessError) as e:
+            log.error(
+                "Error %s Unix password for user %s: %s",
+                "locking" if locked else "unlocking",
+                username,
+                e,
+                exc_info=True,
+            )
+            return TXT_ERROR_OCCURRED
+        return None
+
+    @staticmethod
+    def lockSystemUserPwd(username: str) -> Union[str, None]:
+        """Lock the Unix password hash while preserving SSH-key access."""
+        return sshMng.setSystemUserPwdLocked(username, True)
+
+    @staticmethod
+    def unlockSystemUserPwd(username: str) -> Union[str, None]:
+        """Unlock an existing Unix password hash."""
+        return sshMng.setSystemUserPwdLocked(username, False)
+
+    @staticmethod
     def add_sudo_privileges(username)->Union[str, None]:
         """Přidá uživateli sudo práva
         
