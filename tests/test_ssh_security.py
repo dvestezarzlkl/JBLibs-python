@@ -1,0 +1,105 @@
+import os
+import tempfile
+import unittest
+from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import patch
+
+from libs.JBLibs import ssh_security as sec
+
+
+class SshSecurityAuditTests(unittest.TestCase):
+    def test_admin_usernames_include_uid0_and_sudo_members(self):
+        users = [
+            SimpleNamespace(pw_name="root", pw_uid=0, pw_gid=0),
+            SimpleNamespace(pw_name="rescue", pw_uid=0, pw_gid=1000),
+            SimpleNamespace(pw_name="alice", pw_uid=1000, pw_gid=27),
+            SimpleNamespace(pw_name="bob", pw_uid=1001, pw_gid=1001),
+        ]
+        sudo = SimpleNamespace(gr_mem=["bob"], gr_gid=27)
+        with (
+            patch.object(sec.pwd, "getpwall", return_value=users),
+            patch.object(sec.grp, "getgrnam", return_value=sudo),
+        ):
+            self.assertEqual(sec.admin_usernames(), ("root", "alice", "bob", "rescue"))
+
+    def test_authorized_key_count_ignores_blank_and_comments(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            home = Path(tmp)
+            ssh = home / ".ssh"
+            ssh.mkdir()
+            (ssh / "authorized_keys").write_text(
+                "\n# comment\nssh-ed25519 AAAA one\n  \nssh-rsa BBBB two\n",
+                encoding="utf-8",
+            )
+            entry = SimpleNamespace(pw_dir=str(home))
+            with patch.object(sec.pwd, "getpwnam", return_value=entry):
+                self.assertEqual(sec.authorized_key_count("alice"), 2)
+
+    def test_password_state(self):
+        for output, expected in (
+            ("alice P 01/01/2026 0 99999 7 -1\n", (True, False)),
+            ("alice L 01/01/2026 0 99999 7 -1\n", (None, True)),
+            ("alice NP 01/01/2026 0 99999 7 -1\n", (False, False)),
+        ):
+            with patch.object(sec, "_run", return_value=SimpleNamespace(returncode=0, stdout=output, stderr="")):
+                state = sec.password_state("alice")
+                self.assertEqual((state.has_password, state.locked), expected)
+
+    def test_sshd_effective_parses_security_fields(self):
+        output = "\n".join([
+            "permitrootlogin prohibit-password",
+            "passwordauthentication no",
+            "pubkeyauthentication yes",
+            "kbdinteractiveauthentication yes",
+            "authenticationmethods publickey,keyboard-interactive",
+        ])
+        with patch.object(sec, "_run", return_value=SimpleNamespace(returncode=0, stdout=output, stderr="")) as run:
+            state = sec.sshd_effective("root", address="10.8.0.5")
+        self.assertEqual(state.permit_root_login, "prohibit-password")
+        self.assertEqual(state.password_authentication, "no")
+        self.assertEqual(state.pubkey_authentication, "yes")
+        self.assertEqual(state.authentication_methods, "publickey,keyboard-interactive")
+        run.assert_called_once_with([
+            "sshd", "-T", "-C", "user=root,host=localhost,addr=10.8.0.5"
+        ])
+
+    def test_totp_secret_reports_permissions_without_reading_secret(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            secret = Path(tmp) / ".google_authenticator"
+            secret.write_text("SECRET-DATA", encoding="utf-8")
+            secret.chmod(0o600)
+            st = secret.stat()
+            entry = SimpleNamespace(pw_dir=tmp, pw_uid=st.st_uid)
+            with (
+                patch.object(sec, "_package_installed", return_value=True),
+                patch.object(sec, "_google_pam_module_installed", return_value=True),
+                patch.object(sec, "_pam_sshd_google_enabled", return_value=True),
+                patch.object(sec.pwd, "getpwnam", return_value=entry),
+            ):
+                state = sec.totp_state("alice")
+            self.assertTrue(state.user_secret_present)
+            self.assertTrue(state.user_secret_safe)
+
+    def test_inspect_admin_accounts_is_read_only_summary(self):
+        root = SimpleNamespace(pw_name="root", pw_uid=0, pw_gid=0)
+        sudo = SimpleNamespace(gr_mem=[], gr_gid=27)
+        with (
+            patch.object(sec.pwd, "getpwall", return_value=[root]),
+            patch.object(sec.grp, "getgrnam", return_value=sudo),
+            patch.object(sec.pwd, "getpwnam", return_value=root),
+            patch.object(sec, "authorized_key_count", return_value=2),
+            patch.object(sec, "password_state", return_value=sec.PasswordState("P", True, False)),
+            patch.object(sec, "totp_state", return_value=sec.TotpState(True, True, True, True, True)),
+            patch.object(sec, "sshd_effective", return_value=sec.SshEffectiveConfig(pubkey_authentication="yes")),
+            patch.object(sec, "_managed_nopasswd", return_value=False),
+        ):
+            rows = sec.inspect_admin_accounts(address="10.0.0.1")
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0].username, "root")
+        self.assertEqual(rows[0].authorized_keys, 2)
+        self.assertTrue(rows[0].effective_sudo)
+
+
+if __name__ == "__main__":
+    unittest.main()
