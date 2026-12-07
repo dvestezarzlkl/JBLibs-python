@@ -387,8 +387,11 @@ class sftpUserMng:
             
             # odstraníme sshd konfiguraci
             log.info(f"Removing sshd configuration for user {self.username}.")
-            remove_sshd_config(self.username)
-            
+            if not remove_sshd_config(self.username):
+                raise RuntimeError(
+                    f"Failed to remove managed sshd configuration for user {self.username}."
+                )
+
             # cleanup ssh souborů
             self.__cleanupSSHFiles()
                         

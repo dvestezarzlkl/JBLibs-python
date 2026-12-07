@@ -432,6 +432,32 @@ class SftpUserCleanupTests(unittest.TestCase):
             mount_guard.assert_called_once_with(str(home))
             self.assertEqual(events, ["backup", "jail"])
 
+    def test_delete_user_stops_when_managed_sshd_cleanup_fails(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            home = Path(tmp) / "alice"
+            home.mkdir()
+            user = self._fake_user(str(home))
+            user.mountpointManager = MagicMock()
+            user.mountpointManager.umount_will_be_ok.return_value = True
+            user.certificateManager = MagicMock()
+            user.certificateManager.certificates = []
+
+            with (
+                patch.object(user, "_sftpUserMng__killUserProcesses"),
+                patch.object(user, "_sftpUserMng__delete_jail", return_value=True),
+                patch.object(user_module, "remove_sshd_config", return_value=False),
+                patch.object(user, "_sftpUserMng__cleanupSSHFiles") as cleanup,
+                patch.object(user_module.subprocess, "run") as userdel,
+            ):
+                with self.assertRaisesRegex(
+                    RuntimeError,
+                    "Failed to remove managed sshd configuration",
+                ):
+                    user.delete_user()
+
+            cleanup.assert_not_called()
+            userdel.assert_not_called()
+
 
 class ParserRwReconcileTests(unittest.TestCase):
     class ExistingMount:
