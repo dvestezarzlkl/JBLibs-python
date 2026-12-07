@@ -7,6 +7,7 @@ from .term import restoreAndClearDown,savePos,getKey,cls,reset,text_color,en_col
 loadLng()
 
 import re, getpass, importlib
+from ipaddress import ip_network
 from .c_menu import printBlock,onSelReturn,c_menu_block_items,c_menu_item
 from typing import Union,Callable,Optional,Any
 from .format import cliSize
@@ -815,6 +816,145 @@ def select(
         progress = TXT_PROCESSING_CHOICE if processingText is None else processingText
         print_processing_status(progress, selected.label)
     return selectReturn(selected,width)
+
+def normalize_ip_cidr(value: str) -> str:
+    """Normalize one IPv4/IPv6 address or CIDR to canonical network notation.
+
+    Bare addresses become /32 (IPv4) or /128 (IPv6). CIDRs with host bits are
+    normalized to their network address. Raises ValueError for invalid input.
+    """
+    if not isinstance(value, str):
+        raise ValueError("IP/CIDR value must be string")
+    raw = value.strip()
+    if not raw:
+        raise ValueError("IP/CIDR value must not be empty")
+    try:
+        return str(ip_network(raw, strict=False))
+    except ValueError as exc:
+        raise ValueError(f"Invalid IP/CIDR: {value}") from exc
+
+
+def edit_ip_cidr_list(
+    values,
+    *,
+    title: str = TXT_IPCIDR_EDITOR_TITLE,
+    allowEmpty: bool = True,
+    minMessageWidth: int = 0,
+) -> tuple[str, ...] | None:
+    """Interactively edit an ordered IPv4/IPv6 CIDR collection.
+
+    The editor owns only interaction and normalization. It does not persist
+    anything. Save returns the normalized tuple; ESC/cancel returns None.
+    """
+    if isinstance(values, (str, bytes)) or values is None:
+        raise ValueError("values must be an iterable of IP/CIDR strings")
+    if not isinstance(title, str):
+        raise ValueError("title must be string")
+    if not isinstance(allowEmpty, bool):
+        raise ValueError("allowEmpty must be bool")
+    if (minMessageWidth := JBJH.is_int(minMessageWidth)) is None or minMessageWidth < 0:
+        raise ValueError("minMessageWidth must be non-negative integer")
+
+    working: list[str] = []
+    seen: set[str] = set()
+    for raw in values:
+        normalized = normalize_ip_cidr(raw)
+        if normalized not in seen:
+            seen.add(normalized)
+            working.append(normalized)
+
+    while True:
+        rows: list[select_item] = [
+            select_item(value, str(index), ("entry", index))
+            for index, value in enumerate(working)
+        ]
+        if rows:
+            rows.append(None)
+        rows.extend([
+            select_item(TXT_IPCIDR_ADD, "a", ("add", None)),
+            select_item(TXT_IPCIDR_DELETE, "d", ("delete", None)),
+            select_item(TXT_IPCIDR_SAVE, "s", ("save", None)),
+        ])
+
+        selected = select(
+            TXT_IPCIDR_EDITOR_HELP,
+            rows,
+            minMessageWidth=minMessageWidth,
+            title=title,
+            processingText="",
+        ).item
+        if selected is None:
+            return None
+
+        action, index = selected.data
+        if action == "entry":
+            continue
+
+        if action == "add":
+            value = get_input(
+                TXT_IPCIDR_ADD_PROMPT,
+                False,
+                lambda raw: _is_valid_ip_cidr(raw),
+                0,
+                False,
+                TXT_IPCIDR_INVALID,
+                TXT_IPCIDR_ADD_NOTE,
+                minMessageWidth,
+            )
+            if value is None:
+                continue
+            normalized = normalize_ip_cidr(value)
+            if normalized in seen:
+                print(text_color(
+                    TXT_IPCIDR_DUPLICATE.format(value=normalized),
+                    color=en_color.BRIGHT_YELLOW,
+                ))
+                anyKey()
+                continue
+            seen.add(normalized)
+            working.append(normalized)
+            continue
+
+        if action == "delete":
+            if not working:
+                print(text_color(TXT_IPCIDR_EMPTY, color=en_color.BRIGHT_YELLOW))
+                anyKey()
+                continue
+            target = select(
+                TXT_IPCIDR_DELETE_PROMPT,
+                [
+                    select_item(value, str(idx), idx)
+                    for idx, value in enumerate(working)
+                ],
+                minMessageWidth=minMessageWidth,
+                title=title,
+                processingText="",
+            ).item
+            if target is None:
+                continue
+            idx = int(target.data)
+            removed = working.pop(idx)
+            seen.discard(removed)
+            continue
+
+        if action == "save":
+            if not working and not allowEmpty:
+                print(text_color(
+                    TXT_IPCIDR_EMPTY_NOT_ALLOWED,
+                    color=en_color.BRIGHT_RED,
+                ))
+                anyKey()
+                continue
+            return tuple(working)
+
+
+def _is_valid_ip_cidr(value: str) -> bool:
+    try:
+        normalize_ip_cidr(value)
+        return True
+    except (TypeError, ValueError):
+        return False
+
 
 def inputCliSize(
     minSize:Union[int|str]=1,
