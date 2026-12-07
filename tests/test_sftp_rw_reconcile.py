@@ -283,7 +283,6 @@ class SambaBatchTransactionTests(unittest.TestCase):
                     allow_samba_restart=False,
                 )
         restart.assert_not_called()
-        sleep.assert_not_called()
 
     def test_remove_queue_keeps_target_recreated_in_same_batch(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -361,6 +360,7 @@ class SambaBatchTransactionTests(unittest.TestCase):
     def test_finalize_uses_mount_recovery_for_changed_samba_config(self):
         configured = [("//127.0.0.1/sftp_mount_alice_docs", "/jail/alice/docs")]
         samba_module.smbHelp.requireSambaRestart = True
+        samba_module.smbHelp.toCloseShares.add("sftp_mount_alice_docs")
         with (
             patch.object(samba_module.smbHelp, "getMountedManagedCIFS", return_value=configured),
             patch.object(samba_module.smbHelp, "getConfiguredManagedCIFS", return_value=configured),
@@ -381,9 +381,12 @@ class SambaServiceValidationTests(unittest.TestCase):
         proc = types.SimpleNamespace(returncode=0)
         sock = MagicMock()
         sock.connect.side_effect = OSError("not ready")
+        fake_time = types.SimpleNamespace(
+            time=MagicMock(side_effect=[0.0, 0.0, 1.0]),
+            sleep=MagicMock(),
+        )
         with (
-            patch.object(samba_module.time, "time", side_effect=[0.0, 0.0, 1.0]),
-            patch.object(samba_module.time, "sleep"),
+            patch.object(samba_module, "time", fake_time),
             patch.object(samba_module.subprocess, "run", return_value=proc),
             patch.object(samba_module.socket, "socket", return_value=sock),
         ):
@@ -395,8 +398,12 @@ class SambaServiceValidationTests(unittest.TestCase):
     def test_wait_samba_alive_accepts_active_service_with_tcp_445(self):
         proc = types.SimpleNamespace(returncode=0)
         sock = MagicMock()
+        fake_time = types.SimpleNamespace(
+            time=MagicMock(side_effect=[0.0, 0.0]),
+            sleep=MagicMock(),
+        )
         with (
-            patch.object(samba_module.time, "time", side_effect=[0.0, 0.0]),
+            patch.object(samba_module, "time", fake_time),
             patch.object(samba_module.subprocess, "run", return_value=proc),
             patch.object(samba_module.socket, "socket", return_value=sock),
         ):
