@@ -1,0 +1,42 @@
+{
+  "version": 1,
+  "commit_message": "Add read-only authorized_keys inspection helper",
+  "replacements": [
+    {
+      "path": "ssh_security.py",
+      "old": "from dataclasses import dataclass\nimport glob\nimport grp\nimport os",
+      "new": "from dataclasses import dataclass\nimport base64\nimport glob\nimport grp\nimport hashlib\nimport os",
+      "expected": 1
+    },
+    {
+      "path": "ssh_security.py",
+      "old": "import pwd\nimport re\nimport subprocess",
+      "new": "import pwd\nimport re\nimport shlex\nimport subprocess",
+      "expected": 1
+    },
+    {
+      "path": "ssh_security.py",
+      "old": "@dataclass(frozen=True)\nclass PasswordState:\n    code: str\n    has_password: bool | None\n    locked: bool | None\n\n\n@dataclass(frozen=True)\nclass TotpState:",
+      "new": "@dataclass(frozen=True)\nclass PasswordState:\n    code: str\n    has_password: bool | None\n    locked: bool | None\n\n\n@dataclass(frozen=True)\nclass AuthorizedKeyEntry:\n    line_no: int\n    key_type: str\n    fingerprint: str\n    comment: str\n    options: str\n    line: str\n    valid: bool\n\n\n@dataclass(frozen=True)\nclass TotpState:",
+      "expected": 1
+    },
+    {
+      "path": "ssh_security.py",
+      "old": "def authorized_key_count(username: str) -> int:\n    try:\n        entry = pwd.getpwnam(username)\n    except KeyError:\n        return 0\n    path = Path(entry.pw_dir) / \".ssh\" / \"authorized_keys\"\n    try:\n        if path.is_symlink() or not path.is_file():\n            return 0\n        count = 0\n        for raw in path.read_text(encoding=\"utf-8\", errors=\"replace\").splitlines():\n            line = raw.strip()\n            if not line or line.startswith(\"#\"):\n                continue\n            count += 1\n        return count\n    except OSError:\n        return 0\n\n\ndef password_state(username: str) -> PasswordState:",
+      "new": "def _authorized_key_type(token: str) -> bool:\n    return token.startswith((\"ssh-\", \"ecdsa-\", \"sk-\"))\n\n\ndef _authorized_key_entry(raw: str, line_no: int) -> AuthorizedKeyEntry | None:\n    line = raw.strip()\n    if not line or line.startswith(\"#\"):\n        return None\n    try:\n        fields = shlex.split(line, posix=True)\n    except ValueError:\n        fields = []\n    for index in range(max(0, len(fields) - 1)):\n        key_type = fields[index]\n        if not _authorized_key_type(key_type):\n            continue\n        encoded = fields[index + 1]\n        try:\n            padding = \"=\" * (-len(encoded) % 4)\n            blob = base64.b64decode(encoded + padding, validate=True)\n        except (ValueError, TypeError):\n            continue\n        fingerprint = \"SHA256:\" + base64.b64encode(\n            hashlib.sha256(blob).digest()\n        ).decode(\"ascii\").rstrip(\"=\")\n        return AuthorizedKeyEntry(\n            line_no=line_no,\n            key_type=key_type,\n            fingerprint=fingerprint,\n            comment=\" \".join(fields[index + 2:]),\n            options=\" \".join(fields[:index]),\n            line=line,\n            valid=True,\n        )\n    return AuthorizedKeyEntry(\n        line_no=line_no,\n        key_type=\"UNKNOWN\",\n        fingerprint=\"\",\n        comment=\"\",\n        options=\"\",\n        line=line,\n        valid=False,\n    )\n\n\ndef list_authorized_keys(username: str) -> tuple[AuthorizedKeyEntry, ...]:\n    \"\"\"Read the effective authorized_keys file without changing it.\"\"\"\n    try:\n        entry = pwd.getpwnam(username)\n    except KeyError:\n        return ()\n    path = Path(entry.pw_dir) / \".ssh\" / \"authorized_keys\"\n    try:\n        if path.is_symlink() or not path.is_file():\n            return ()\n        result: list[AuthorizedKeyEntry] = []\n        for line_no, raw in enumerate(\n            path.read_text(encoding=\"utf-8\", errors=\"replace\").splitlines(),\n            start=1,\n        ):\n            item = _authorized_key_entry(raw, line_no)\n            if item is not None:\n                result.append(item)\n        return tuple(result)\n    except OSError:\n        return ()\n\n\ndef authorized_key_count(username: str) -> int:\n    return len(list_authorized_keys(username))\n\n\ndef password_state(username: str) -> PasswordState:",
+      "expected": 1
+    },
+    {
+      "path": "tests/test_ssh_security.py",
+      "old": "    def test_managed_key_include_uses_resolved_authorized_keys_path(self):",
+      "new": "    def test_list_authorized_keys_parses_options_fingerprint_and_comment(self):\n        with tempfile.TemporaryDirectory() as tmp:\n            home = Path(tmp)\n            ssh = home / \".ssh\"\n            ssh.mkdir()\n            (ssh / \"authorized_keys\").write_text(\n                '# ignored\\n'\n                'command=\"echo hi\",no-port-forwarding ssh-ed25519 AAAA alice@example\\n'\n                'not-a-valid-key entry\\n',\n                encoding=\"utf-8\",\n            )\n            entry = SimpleNamespace(pw_dir=str(home))\n            with patch.object(sec.pwd, \"getpwnam\", return_value=entry):\n                rows = sec.list_authorized_keys(\"alice\")\n            self.assertEqual(len(rows), 2)\n            self.assertTrue(rows[0].valid)\n            self.assertEqual(rows[0].line_no, 2)\n            self.assertEqual(rows[0].key_type, \"ssh-ed25519\")\n            self.assertTrue(rows[0].fingerprint.startswith(\"SHA256:\"))\n            self.assertEqual(rows[0].comment, \"alice@example\")\n            self.assertIn(\"no-port-forwarding\", rows[0].options)\n            self.assertFalse(rows[1].valid)\n            self.assertEqual(rows[1].key_type, \"UNKNOWN\")\n\n    def test_managed_key_include_uses_resolved_authorized_keys_path(self):",
+      "expected": 1
+    },
+    {
+      "path": "Readme.md",
+      "old": "## systemUserManager\n\nManaged SSH key Include používá skutečný home systémového uživatele z passwd databáze, takže správně zapisuje i root do `/root/.ssh/authorized_keys`.",
+      "new": "## ssh_security\n\nRead-only audit umí kromě počtu načíst i jednotlivé položky skutečného `authorized_keys`: typ klíče, SHA256 fingerprint, comment, options a původní public řádek. Nečte ani nevystavuje žádný private key.\n\n## systemUserManager\n\nManaged SSH key Include používá skutečný home systémového uživatele z passwd databáze, takže správně zapisuje i root do `/root/.ssh/authorized_keys`.",
+      "expected": 1
+    }
+  ]
+}
