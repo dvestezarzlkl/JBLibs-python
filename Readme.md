@@ -2,7 +2,7 @@
 
 Soubor pomocných knihoven pro python, changelog viz git změny
 
-v1.2.40
+v1.2.41
 
 ## systemUserManager
 
@@ -51,6 +51,8 @@ Více viz komentáře v knihovně
 Základní vstupy z klávesnice, jako heslo, obecný input, anyKey, confirm, select a sdílená interaktivní `terminal()` konzole s readline editací, dynamickým `header/footer`, statickým `title`, deklarativním prefix command dispatch včetně dynamické help metadata, kontextem callbacků, historií oddělenou podle konzole a volitelnou persistencí.
 
 `c_menu` callable akce, `select()` a `confirm()` po přijetí platné volby okamžitě vypíšou stav zpracování, aby uživatel neopakoval vstup během pomalejší akce. Výchozí text používá `{value}`; podporovaný je i alias `%v%`. Prázdný `processingText=""` feedback vypne.
+
+`edit_ip_cidr_list()` je sdílený editor seznamu IPv4/IPv6 adres a CIDR: položky se přidávají/mažou jednotlivě, Save vrací normalizovaný tuple, samostatné adresy se převádějí na `/32` nebo `/128`, CIDR na kanonickou adresu sítě a duplicity se odstraňují. Helper nic sám neukládá.
 
 Víc v komentářích knihovny
 
