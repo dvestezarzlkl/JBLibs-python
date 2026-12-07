@@ -1,6 +1,9 @@
 __version__ = "1.2.38"
 
-# 1.2.37: reusable fresh-SSH acknowledgement guard with optional expected-user verification\n# 1.2.36: SambaVault CIFS waits for smbd.service at boot; unchanged Apply migrates legacy managed fstab entries without disconnecting mounted targets
+# 1.2.38: read-only SSH administrator security audit (UID0/sudo, keys, password, TOTP/PAM, effective sshd)
+
+# 1.2.37: reusable fresh-SSH acknowledgement guard with optional expected-user verification
+# 1.2.36: SambaVault CIFS waits for smbd.service at boot; unchanged Apply migrates legacy managed fstab entries without disconnecting mounted targets
 
 # 1.2.35: fs_utils supports legacy lsblk without MOUNTPOINTS/PTUUID and backfills PTUUID through blkid
 # 1.2.34: shared terminal() command console with dynamic header/footer, static title, context callbacks, declarative prefix dispatch/help and isolated history
