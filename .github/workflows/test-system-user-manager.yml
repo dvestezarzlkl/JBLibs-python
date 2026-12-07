@@ -4,22 +4,26 @@ on:
   pull_request:
     paths:
       - "systemUserManager.py"
-      - "session_ack.py"\n      - "ssh_security.py"
+      - "session_ack.py"
+      - "ssh_security.py"
       - "helper.py"
       - "__init__.py"
       - "tests/test_system_user_shell.py"
-      - "tests/test_session_ack.py"\n      - "tests/test_ssh_security.py"
+      - "tests/test_session_ack.py"
+      - "tests/test_ssh_security.py"
       - ".github/workflows/test-system-user-manager.yml"
   push:
     branches:
       - main
     paths:
       - "systemUserManager.py"
-      - "session_ack.py"\n      - "ssh_security.py"
+      - "session_ack.py"
+      - "ssh_security.py"
       - "helper.py"
       - "__init__.py"
       - "tests/test_system_user_shell.py"
-      - "tests/test_session_ack.py"\n      - "tests/test_ssh_security.py"
+      - "tests/test_session_ack.py"
+      - "tests/test_ssh_security.py"
       - ".github/workflows/test-system-user-manager.yml"
 
 permissions:
