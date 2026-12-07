@@ -6,6 +6,8 @@ v1.2.41
 
 ## systemUserManager
 
+Managed SSH key Include používá skutečný home systémového uživatele z passwd databáze, takže správně zapisuje i root do `/root/.ssh/authorized_keys`.
+
 Doplněné bezpečné lock/unlock Unix hesla přes `passwd -l/-u`; lock nemaže SSH klíče ani nemění sshd `PasswordAuthentication` policy. Změna hesla u zamčeného účtu zachová stav LOCK, takže odemknutí zůstává explicitní akcí.
 
 ## ssh_security

@@ -6,6 +6,7 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 from libs.JBLibs import ssh_security as sec
+from libs.JBLibs import systemUserManager as user_manager
 
 
 class SshSecurityAuditTests(unittest.TestCase):
@@ -35,6 +36,26 @@ class SshSecurityAuditTests(unittest.TestCase):
             entry = SimpleNamespace(pw_dir=str(home))
             with patch.object(sec.pwd, "getpwnam", return_value=entry):
                 self.assertEqual(sec.authorized_key_count("alice"), 2)
+
+    def test_managed_key_include_uses_resolved_authorized_keys_path(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            home = Path(tmp) / "root-home"
+            manager = home / ".ssh" / "sshManager"
+            manager.mkdir(parents=True)
+            public_key = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAITestPayload root@example"
+            (manager / "imported.pub").write_text(public_key + "\n", encoding="utf-8")
+            authorized = home / ".ssh" / "authorized_keys"
+            authorized.write_text("", encoding="utf-8")
+            with (
+                patch.object(user_manager.sshMng, "checkKeyIncluded", return_value=False),
+                patch.object(user_manager.sshMng, "getDirPath_sshManager", return_value=str(manager)),
+                patch.object(user_manager.sshMng, "getFilePath_auth", return_value=str(authorized)) as auth_path,
+                patch.object(user_manager, "anyKey"),
+            ):
+                error = user_manager.sshMng.addKey("root", "imported")
+            self.assertIsNone(error)
+            auth_path.assert_called_once_with("root")
+            self.assertEqual(authorized.read_text(encoding="utf-8"), public_key + "\n")
 
     def test_password_state(self):
         for output, expected in (

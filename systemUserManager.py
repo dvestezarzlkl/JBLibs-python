@@ -500,7 +500,7 @@ class sshMng:
         with open(public_key_path, 'r') as key_file:
             public_key = key_file.read().strip()
         
-        authorized_keys = f"/home/{username}/.ssh/authorized_keys"
+        authorized_keys = sshMng.getFilePath_auth(username)
         with open(authorized_keys, 'a') as f:
             f.write(public_key + '\n')
         
