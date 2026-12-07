@@ -1,5 +1,6 @@
-__version__ = "1.2.38"
+__version__ = "1.2.39"
 
+# 1.2.39: reusable Unix password lock/unlock helpers for system users
 # 1.2.38: read-only SSH administrator security audit (UID0/sudo, keys, password, TOTP/PAM, effective sshd)
 
 # 1.2.37: reusable fresh-SSH acknowledgement guard with optional expected-user verification

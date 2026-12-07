@@ -2,7 +2,11 @@
 
 Soubor pomocných knihoven pro python, changelog viz git změny
 
-v1.2.38
+v1.2.39
+
+## systemUserManager
+
+Doplněné bezpečné lock/unlock Unix hesla přes `passwd -l/-u`; lock nemaže SSH klíče ani nemění sshd `PasswordAuthentication` policy.
 
 ## ssh_security
 
