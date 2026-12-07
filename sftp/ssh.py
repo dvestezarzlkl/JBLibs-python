@@ -1,4 +1,12 @@
 import logging
+from dataclasses import dataclass
+import fnmatch
+import os
+import pwd
+import re
+import shlex
+import subprocess
+import tempfile
 from typing import Tuple
 
 log = logging.getLogger("sshd")
@@ -12,14 +20,16 @@ pro jednotlivé SFTP uživatele, stejně jako pro správu jejich jail adresář�
 """
 
 from ...JBLibs import helper as jhlp
-import os,pwd,subprocess
 from shutil import which
 from ..systemdService import c_service
 
+SSHD_CONFIG = "/etc/ssh/sshd_config"
 SSHD_DIR = "/etc/ssh/sshd_config.d"
+_BACKEND_DROPIN = "dropin"
+_BACKEND_MAIN = "main"
+_SAFE_USER_RE = re.compile(r"^[A-Za-z0-9._-]+$")
 
-TPL = """
-# Auto-generated SFTP jail config for user: {user}
+TPL = """# Auto-generated SFTP jail config for user: {user}
 
 Match User {user}
     ChrootDirectory {jail}
@@ -30,6 +40,221 @@ Match User {user}
     AllowTcpForwarding no
     PermitTunnel no
 """
+
+
+@dataclass(frozen=True)
+class _FileSnapshot:
+    path: str
+    existed: bool
+    content: bytes
+    mode: int | None
+
+
+def _safe_user(user: str) -> bool:
+    return isinstance(user, str) and bool(_SAFE_USER_RE.fullmatch(user))
+
+
+def _dropin_path(user: str) -> str:
+    return os.path.realpath(os.path.join(SSHD_DIR, f"sftp-{user}.conf"))
+
+
+def _main_path() -> str:
+    return os.path.realpath(SSHD_CONFIG)
+
+
+def _managed_markers(user: str) -> tuple[str, str]:
+    return (
+        f"# BEGIN SysApps SFTP user: {user}",
+        f"# END SysApps SFTP user: {user}",
+    )
+
+
+def _read_text(path: str) -> str:
+    with open(path, "r", encoding="utf-8") as handle:
+        return handle.read()
+
+
+def _snapshot(path: str) -> _FileSnapshot:
+    path = os.path.realpath(path)
+    if not os.path.exists(path):
+        return _FileSnapshot(path, False, b"", None)
+    if not os.path.isfile(path):
+        raise RuntimeError(f"Managed SSHD path is not a regular file: {path}")
+    stat = os.stat(path)
+    with open(path, "rb") as handle:
+        content = handle.read()
+    return _FileSnapshot(path, True, content, stat.st_mode & 0o777)
+
+
+def _write_atomic(path: str, content: str | bytes, *, create_parent: bool = False) -> None:
+    path = os.path.realpath(path)
+    parent = os.path.dirname(path)
+    if create_parent:
+        os.makedirs(parent, mode=0o755, exist_ok=True)
+    elif not os.path.isdir(parent):
+        raise RuntimeError(f"Parent directory does not exist: {parent}")
+
+    data = content.encode("utf-8") if isinstance(content, str) else content
+    mode = os.stat(path).st_mode & 0o777 if os.path.isfile(path) else 0o644
+    fd, staged = tempfile.mkstemp(prefix=".jb-sftp-sshd-", dir=parent)
+    try:
+        with os.fdopen(fd, "wb") as handle:
+            handle.write(data)
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.chmod(staged, mode)
+        os.replace(staged, path)
+        staged = ""
+    finally:
+        if staged and os.path.exists(staged):
+            os.unlink(staged)
+
+
+def _restore(snapshot: _FileSnapshot) -> None:
+    if snapshot.existed:
+        _write_atomic(snapshot.path, snapshot.content)
+        if snapshot.mode is not None:
+            os.chmod(snapshot.path, snapshot.mode)
+    elif os.path.exists(snapshot.path):
+        os.unlink(snapshot.path)
+
+
+def _remove_managed_main_block(content: str, user: str) -> str:
+    begin, end = _managed_markers(user)
+    lines = content.splitlines(keepends=True)
+    starts = [idx for idx, line in enumerate(lines) if line.strip() == begin]
+    ends = [idx for idx, line in enumerate(lines) if line.strip() == end]
+    if not starts and not ends:
+        return content
+    if len(starts) != 1 or len(ends) != 1 or ends[0] < starts[0]:
+        raise RuntimeError(f"Malformed SysApps SFTP block for user {user}.")
+    del lines[starts[0]:ends[0] + 1]
+    return "".join(lines)
+
+
+def _render_managed_main(content: str, user: str, sftp_config: str) -> str:
+    content = _remove_managed_main_block(content, user)
+    begin, end = _managed_markers(user)
+    if content and not content.endswith("\n"):
+        content += "\n"
+    if content and not content.endswith("\n\n"):
+        content += "\n"
+    return content + begin + "\n" + sftp_config.rstrip() + "\n" + end + "\n"
+
+
+def _global_include_patterns(config_path: str) -> tuple[str, ...]:
+    patterns: list[str] = []
+    for line_no, raw in enumerate(_read_text(config_path).splitlines(), start=1):
+        try:
+            fields = shlex.split(raw, comments=True, posix=True)
+        except ValueError as exc:
+            raise RuntimeError(
+                f"Cannot parse sshd_config line {line_no}: {exc}"
+            ) from exc
+        if not fields:
+            continue
+        directive = fields[0].lower()
+        if directive == "match":
+            break
+        if directive == "include":
+            patterns.extend(fields[1:])
+    return tuple(patterns)
+
+
+def _include_matches_dropin(pattern: str, config_path: str) -> bool:
+    if not os.path.isabs(pattern):
+        pattern = os.path.join(os.path.dirname(config_path), pattern)
+    pattern = os.path.normpath(pattern)
+    probe = os.path.normpath(os.path.join(SSHD_DIR, "sysapps-sftp-probe.conf"))
+    return fnmatch.fnmatch(probe, pattern)
+
+
+def detect_sshd_config_backend() -> str | None:
+    """Select the SFTP SSHD backend from the live validated configuration.
+
+    Drop-ins are used only when the global sshd_config actually includes the
+    managed drop-in directory. Directory existence alone is never evidence.
+    """
+    main_path = _main_path()
+    if not os.path.isfile(main_path):
+        log.error(f" < Main sshd config does not exist: {main_path}")
+        return None
+    if not validate_sshd_config():
+        log.error(" < Current sshd configuration is invalid; refusing SFTP mutation.")
+        return None
+    try:
+        patterns = _global_include_patterns(main_path)
+    except (OSError, UnicodeError, RuntimeError) as exc:
+        log.error(f" < Cannot inspect sshd Include capability: {exc}")
+        return None
+    if any(_include_matches_dropin(pattern, main_path) for pattern in patterns):
+        return _BACKEND_DROPIN
+    return _BACKEND_MAIN
+
+
+def _effective_sshd_values(user: str) -> dict[str, str] | None:
+    sshd_bin = which("sshd")
+    if sshd_bin is None and os.path.isfile("/usr/sbin/sshd"):
+        sshd_bin = "/usr/sbin/sshd"
+    if sshd_bin is None:
+        log.error(" < Cannot inspect effective sshd config: sshd binary was not found.")
+        return None
+    try:
+        proc = subprocess.run(
+            [
+                sshd_bin,
+                "-T",
+                "-C",
+                f"user={user},host=localhost,addr=127.0.0.1",
+            ],
+            text=True,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+        )
+    except OSError as exc:
+        log.error(f" < Failed to inspect effective sshd config: {exc}")
+        return None
+    if proc.returncode != 0:
+        detail = (proc.stderr or proc.stdout or "").strip()
+        log.error(f" < Effective sshd config probe failed: {detail}")
+        return None
+    values: dict[str, str] = {}
+    for raw in proc.stdout.splitlines():
+        key, sep, value = raw.partition(" ")
+        if sep:
+            values[key.strip().lower()] = value.strip()
+    return values
+
+
+def validate_sftp_effective(user: str, jail: str, auth_key: str) -> bool:
+    values = _effective_sshd_values(user)
+    if values is None:
+        return False
+    expected = {
+        "forcecommand": "internal-sftp",
+        "chrootdirectory": jail,
+        "passwordauthentication": "no",
+        "x11forwarding": "no",
+        "allowtcpforwarding": "no",
+        "permittunnel": "no",
+    }
+    for key, wanted in expected.items():
+        actual = values.get(key, "")
+        if actual != wanted:
+            log.error(
+                f" < Effective sshd mismatch for {user}: "
+                f"{key}={actual!r}, expected {wanted!r}."
+            )
+            return False
+    auth_files = values.get("authorizedkeysfile", "").split()
+    if auth_key not in auth_files:
+        log.error(
+            f" < Effective sshd mismatch for {user}: "
+            f"AuthorizedKeysFile={values.get('authorizedkeysfile', '')!r}, "
+            f"expected {auth_key!r}."
+        )
+        return False
+    return True
 
 def ensureSSHDir(user:str, create:bool=True)->str|None:
     """Zajistí, že uživatel má ve svém domovském adresáři vytvořený adresář .ssh.
@@ -74,74 +299,133 @@ def ensureSSHDir(user:str, create:bool=True)->str|None:
         return None
 
 def __write_sshd_config(user, jail)-> str|None:
-    """Vytvoří nebo aktualizuje sshd konfiguraci pro daného uživatele s jeho jail adresářem.
-    Vrací cestu k vytvořenému konfiguračnímu souboru.
-    Args:
-        user (str): Uživatelské jméno SFTP uživatele.
-        jail (str): Cesta k jail adresáři pro uživatele.
-    Returns:
-        str: Cesta k vytvořenému sshd konfiguračnímu souboru
-        None: pokud došlo k chybě
-    """
+    """Create/update one SysApps-managed SFTP Match block transactionally."""
     log.info(f"Writing sshd config for user {user} with jail {jail}")
-    
-    if not jhlp.userExists(user):  # ověří, že uživatel existuje
+    if not _safe_user(user):
+        log.error(f" < Unsafe SFTP username for sshd config: {user!r}")
+        return None
+    if not jhlp.userExists(user):
         log.error(f" < User {user} does not exist. Cannot write sshd config.")
         return None
-    
-    if not os.path.isdir(SSHD_DIR):
-        log.info(f" - SSHD config directory {SSHD_DIR} does not exist. Creating it.")
-        try:
-            os.makedirs(SSHD_DIR, exist_ok=True)
-            os.chown(SSHD_DIR, 0, 0)
-            os.chmod(SSHD_DIR, 0o755)
-        except Exception as e:
-            log.error(f" < Failed to create SSHD config directory {SSHD_DIR}: {e}")
-            log.exception(e)
-            return None
-    else:
-        log.info(f" - SSHD config directory {SSHD_DIR} already exists.")
-    path = os.path.join(SSHD_DIR, f"sftp-{user}.conf")
 
-    try:
-        ssh_dir = ensureSSHDir(user, create=True)
-        if ssh_dir is None:
-            log.error(f" < Failed to ensure .ssh directory for user {user}.")
-            return None
-        authKey = os.path.join(ssh_dir, "authorized_keys")
-        content = TPL.format(user=user, jail=jail, authKey=authKey)
-        log.info(f" - Writing sshd config for user {user} to {path}.")
-        with open(path, "w") as f:
-            f.write(content)
-        log.info(f" < Successfully wrote sshd config for user {user} to {path}")
-    except Exception as e:
-        log.error(f" < Failed to write sshd config for user {user} to {path}: {e}")
-        log.exception(e)
+    ssh_dir = ensureSSHDir(user, create=True)
+    if ssh_dir is None:
+        log.error(f" < Failed to ensure .ssh directory for user {user}.")
+        return None
+    auth_key = os.path.join(ssh_dir, "authorized_keys")
+    content = TPL.format(user=user, jail=jail, authKey=auth_key)
+
+    backend = detect_sshd_config_backend()
+    if backend is None:
         return None
 
-    return path
+    main_path = _main_path()
+    dropin_path = _dropin_path(user)
+    try:
+        main_snapshot = _snapshot(main_path)
+        dropin_snapshot = _snapshot(dropin_path)
+    except Exception as exc:
+        log.error(f" < Failed to snapshot SSHD config before SFTP change: {exc}")
+        return None
+
+    try:
+        if backend == _BACKEND_DROPIN:
+            log.info(f" - Using active sshd Include drop-in backend for {user}.")
+            main_content = _read_text(main_path)
+            cleaned = _remove_managed_main_block(main_content, user)
+            if cleaned != main_content:
+                _write_atomic(main_path, cleaned)
+            _write_atomic(dropin_path, content, create_parent=True)
+            managed_path = dropin_path
+        elif backend == _BACKEND_MAIN:
+            log.info(
+                f" - sshd_config.d is not actively included; "
+                f"using managed block in {main_path} for {user}."
+            )
+            main_content = _read_text(main_path)
+            rendered = _render_managed_main(main_content, user, content)
+            _write_atomic(main_path, rendered)
+            if os.path.exists(dropin_path):
+                os.unlink(dropin_path)
+            managed_path = main_path
+        else:
+            raise RuntimeError(f"Unknown SSHD backend: {backend}")
+
+        if not validate_sshd_config():
+            raise RuntimeError("sshd -t rejected the candidate SFTP configuration.")
+        if not validate_sftp_effective(user, jail, auth_key):
+            raise RuntimeError(
+                "sshd -T -C did not expose the expected SFTP jail configuration."
+            )
+        log.info(
+            f" < Effective SFTP sshd configuration for {user} verified "
+            f"through {backend} backend."
+        )
+        return managed_path
+    except Exception as exc:
+        log.error(f" < SFTP sshd update failed for {user}; rolling back: {exc}")
+        try:
+            _restore(main_snapshot)
+            _restore(dropin_snapshot)
+            if not validate_sshd_config():
+                log.critical(
+                    " < SSHD configuration is invalid even after SFTP rollback."
+                )
+        except Exception as restore_exc:
+            log.critical(
+                f" < Failed to restore SSHD configuration after SFTP error: "
+                f"{restore_exc}"
+            )
+        return None
+
 
 def remove_sshd_config(user:str)-> bool:
-    """Odstraní sshd konfiguraci pro daného uživatele.
-    Args:
-        user (str): Uživatelské jméno SFTP uživatele.
-    Returns:
-        bool: True pokud byl soubor odstraněn nebo neexistoval, False pokud došlo k chybě
-    """
+    """Remove only SysApps-managed SFTP SSHD state from both supported backends."""
     log.info(f"Removing sshd config for user {user}")
-    path = os.path.join(SSHD_DIR, f"sftp-{user}.conf")
-    if os.path.exists(path):
-        log.info(f" - Found sshd config for user {user} at {path}. Deleting it.")
+    if not _safe_user(user):
+        log.error(f" < Unsafe SFTP username for sshd config removal: {user!r}")
+        return False
+
+    main_path = _main_path()
+    dropin_path = _dropin_path(user)
+    try:
+        main_snapshot = _snapshot(main_path)
+        dropin_snapshot = _snapshot(dropin_path)
+    except Exception as exc:
+        log.error(f" < Failed to snapshot SSHD config before removal: {exc}")
+        return False
+
+    try:
+        main_content = _read_text(main_path)
+        cleaned = _remove_managed_main_block(main_content, user)
+        if cleaned != main_content:
+            _write_atomic(main_path, cleaned)
+        if os.path.exists(dropin_path):
+            os.unlink(dropin_path)
+
+        if not validate_sshd_config():
+            raise RuntimeError("sshd -t rejected configuration after SFTP removal.")
+        if jhlp.userExists(user) and _effective_sshd_values(user) is None:
+            raise RuntimeError(
+                "sshd -T -C could not validate the effective configuration after removal."
+            )
+        log.info(f" < Successfully removed SysApps-managed SFTP sshd config for {user}.")
+        return True
+    except Exception as exc:
+        log.error(f" < Failed to remove SFTP sshd config for {user}; rolling back: {exc}")
         try:
-            os.remove(path)
-            log.info(f" < Successfully removed sshd config for user {user} and restarted sshd.")
-        except Exception as e:
-            log.error(f" < Failed to remove sshd config for user {user} at {path}: {e}")
-            log.exception(e)
-            return False
-    else:
-        log.info(f"No sshd config found for user {user} at {path}. Nothing to remove.")
-    return True
+            _restore(main_snapshot)
+            _restore(dropin_snapshot)
+            if not validate_sshd_config():
+                log.critical(
+                    " < SSHD configuration is invalid even after SFTP rollback."
+                )
+        except Exception as restore_exc:
+            log.critical(
+                f" < Failed to restore SSHD configuration after removal error: "
+                f"{restore_exc}"
+            )
+        return False
 
 def deleteSSHKey(user:str,public_key:str|list[str])->bool:
     """Odstraní zadaný veřejný SSH klíč ze souboru authorized_keys uživatele.

@@ -2,7 +2,11 @@
 
 Soubor pomocných knihoven pro python, changelog viz git změny
 
-v1.2.41
+v1.2.42
+
+## SFTP / sshd compatibility
+
+SFTP jail konfigurace volí backend podle skutečné aktivní konfigurace sshd. Pokud hlavní `sshd_config` globálně načítá `sshd_config.d`, používá per-user drop-in; jinak spravuje označený blok přímo v hlavním `sshd_config`. Změny jsou transakční, ověřené přes `sshd -t` a per-user `sshd -T -C`, s rollbackem při chybě. Tím fungují i starší instalace bez aktivního drop-in Include (např. OpenSSH 7.6 / Ubuntu 18.04) bez distro-specific větvení.
 
 ## ssh_security
 
