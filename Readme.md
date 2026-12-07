@@ -4,6 +4,10 @@ Soubor pomocných knihoven pro python, changelog viz git změny
 
 v1.2.41
 
+## ssh_security
+
+Read-only audit umí kromě počtu načíst i jednotlivé položky skutečného `authorized_keys`: typ klíče, SHA256 fingerprint, comment, options a původní public řádek. Nečte ani nevystavuje žádný private key.
+
 ## systemUserManager
 
 Managed SSH key Include používá skutečný home systémového uživatele z passwd databáze, takže správně zapisuje i root do `/root/.ssh/authorized_keys`.
