@@ -51,7 +51,9 @@ class SftpSshdBackendTests(unittest.TestCase):
             )
             patches = self._patch_runtime(main, dropin)
             with patches[0], patches[1], patches[2], patches[3], patches[4], patches[5]:
-                path = ssh.__write_sshd_config("alice", "/home_sftp_users/alice/__sftp__")
+                path = getattr(ssh, "__write_sshd_config")(
+                    "alice", "/home_sftp_users/alice/__sftp__"
+                )
             self.assertEqual(path, str(dropin / "sftp-alice.conf"))
             self.assertTrue((dropin / "sftp-alice.conf").is_file())
             self.assertNotIn("BEGIN SysApps SFTP", main.read_text(encoding="utf-8"))
@@ -62,7 +64,9 @@ class SftpSshdBackendTests(unittest.TestCase):
             main.write_text("Subsystem sftp internal-sftp\n", encoding="utf-8")
             patches = self._patch_runtime(main, dropin)
             with patches[0], patches[1], patches[2], patches[3], patches[4], patches[5]:
-                path = ssh.__write_sshd_config("alice", "/home_sftp_users/alice/__sftp__")
+                path = getattr(ssh, "__write_sshd_config")(
+                    "alice", "/home_sftp_users/alice/__sftp__"
+                )
             self.assertEqual(path, str(main))
             self.assertFalse(dropin.exists())
             rendered = main.read_text(encoding="utf-8")
@@ -119,7 +123,9 @@ class SftpSshdBackendTests(unittest.TestCase):
             main.write_text(original, encoding="utf-8")
             patches = self._patch_runtime(main, dropin, effective=False)
             with patches[0], patches[1], patches[2], patches[3], patches[4], patches[5]:
-                path = ssh.__write_sshd_config("alice", "/home_sftp_users/alice/__sftp__")
+                path = getattr(ssh, "__write_sshd_config")(
+                    "alice", "/home_sftp_users/alice/__sftp__"
+                )
             self.assertIsNone(path)
             self.assertEqual(main.read_text(encoding="utf-8"), original)
             self.assertFalse(dropin.exists())
