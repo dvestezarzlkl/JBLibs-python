@@ -1,0 +1,256 @@
+"""Read-only SSH/admin security inspection helpers.
+
+No function in this module changes accounts, PAM, sudoers or sshd.
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass
+import glob
+import grp
+import os
+from pathlib import Path
+import pwd
+import re
+import subprocess
+from typing import Iterable
+
+
+@dataclass(frozen=True)
+class PasswordState:
+    code: str
+    has_password: bool | None
+    locked: bool | None
+
+
+@dataclass(frozen=True)
+class TotpState:
+    package_installed: bool
+    pam_module_installed: bool
+    pam_sshd_enabled: bool
+    user_secret_present: bool
+    user_secret_safe: bool
+
+
+@dataclass(frozen=True)
+class SshEffectiveConfig:
+    permit_root_login: str = ""
+    password_authentication: str = ""
+    pubkey_authentication: str = ""
+    kbd_interactive_authentication: str = ""
+    authentication_methods: str = ""
+
+
+@dataclass(frozen=True)
+class AdminAccountState:
+    username: str
+    uid: int
+    uid0: bool
+    sudo_group: bool
+    effective_sudo: bool | None
+    sudo_nopasswd_managed: bool
+    authorized_keys: int
+    password: PasswordState
+    totp: TotpState
+    effective_ssh: SshEffectiveConfig | None
+
+
+def _run(args: list[str], *, timeout: int = 10) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(
+        args, text=True, capture_output=True, check=False, timeout=timeout
+    )
+
+
+def authorized_key_count(username: str) -> int:
+    try:
+        entry = pwd.getpwnam(username)
+    except KeyError:
+        return 0
+    path = Path(entry.pw_dir) / ".ssh" / "authorized_keys"
+    try:
+        if path.is_symlink() or not path.is_file():
+            return 0
+        count = 0
+        for raw in path.read_text(encoding="utf-8", errors="replace").splitlines():
+            line = raw.strip()
+            if not line or line.startswith("#"):
+                continue
+            count += 1
+        return count
+    except OSError:
+        return 0
+
+
+def password_state(username: str) -> PasswordState:
+    try:
+        result = _run(["passwd", "-S", username])
+    except (OSError, subprocess.SubprocessError):
+        return PasswordState("unknown", None, None)
+    if result.returncode != 0:
+        return PasswordState("unknown", None, None)
+    fields = result.stdout.split()
+    if len(fields) < 2:
+        return PasswordState("unknown", None, None)
+    code = fields[1].upper()
+    if code == "P":
+        return PasswordState(code, True, False)
+    if code in {"L", "LK"}:
+        return PasswordState(code, None, True)
+    if code in {"NP", "N"}:
+        return PasswordState(code, False, False)
+    return PasswordState(code, None, None)
+
+
+def _sudo_group_members() -> set[str]:
+    try:
+        sudo = grp.getgrnam("sudo")
+    except KeyError:
+        return set()
+    members = set(sudo.gr_mem)
+    for entry in pwd.getpwall():
+        if entry.pw_gid == sudo.gr_gid:
+            members.add(entry.pw_name)
+    return members
+
+
+def effective_sudo(username: str) -> bool | None:
+    try:
+        result = _run(["sudo", "-n", "-l", "-U", username])
+    except (OSError, subprocess.SubprocessError):
+        return None
+    if result.returncode == 0:
+        return True
+    text = ((result.stdout or "") + "\n" + (result.stderr or "")).lower()
+    if "not allowed to run sudo" in text or "is not in the sudoers" in text:
+        return False
+    return None
+
+
+def _managed_nopasswd(username: str) -> bool:
+    return Path(f"/etc/sudoers.d/90-jb-user-{username}-nopasswd").is_file()
+
+
+def _package_installed(package: str) -> bool:
+    try:
+        result = _run(["dpkg-query", "-W", "-f=${Status}", package])
+    except (OSError, subprocess.SubprocessError):
+        return False
+    return result.returncode == 0 and result.stdout.strip() == "install ok installed"
+
+
+def _google_pam_module_installed() -> bool:
+    patterns = (
+        "/lib/security/pam_google_authenticator.so",
+        "/lib/*/security/pam_google_authenticator.so",
+        "/usr/lib/security/pam_google_authenticator.so",
+        "/usr/lib/*/security/pam_google_authenticator.so",
+    )
+    return any(glob.glob(pattern) for pattern in patterns)
+
+
+def _pam_sshd_google_enabled(path: Path = Path("/etc/pam.d/sshd")) -> bool:
+    try:
+        if path.is_symlink() or not path.is_file():
+            return False
+        for raw in path.read_text(encoding="utf-8", errors="replace").splitlines():
+            line = raw.strip()
+            if not line or line.startswith("#"):
+                continue
+            if re.search(r"\bpam_google_authenticator\.so\b", line):
+                return True
+    except OSError:
+        return False
+    return False
+
+
+def totp_state(username: str) -> TotpState:
+    package = _package_installed("libpam-google-authenticator")
+    module = _google_pam_module_installed()
+    pam_enabled = _pam_sshd_google_enabled()
+    try:
+        user = pwd.getpwnam(username)
+    except KeyError:
+        return TotpState(package, module, pam_enabled, False, False)
+    secret = Path(user.pw_dir) / ".google_authenticator"
+    present = False
+    safe = False
+    try:
+        st = secret.lstat()
+        present = secret.is_file() and not secret.is_symlink()
+        mode = st.st_mode & 0o777
+        safe = present and st.st_uid == user.pw_uid and (mode & 0o077) == 0
+    except OSError:
+        pass
+    return TotpState(package, module, pam_enabled, present, safe)
+
+
+def sshd_effective(
+    username: str,
+    *,
+    address: str = "127.0.0.1",
+    host: str = "localhost",
+) -> SshEffectiveConfig | None:
+    try:
+        result = _run([
+            "sshd", "-T", "-C",
+            f"user={username},host={host},addr={address}",
+        ])
+    except (OSError, subprocess.SubprocessError):
+        return None
+    if result.returncode != 0:
+        return None
+    values: dict[str, str] = {}
+    wanted = {
+        "permitrootlogin",
+        "passwordauthentication",
+        "pubkeyauthentication",
+        "kbdinteractiveauthentication",
+        "authenticationmethods",
+    }
+    for raw in result.stdout.splitlines():
+        key, sep, value = raw.partition(" ")
+        key = key.strip().lower()
+        if sep and key in wanted:
+            values[key] = value.strip()
+    return SshEffectiveConfig(
+        permit_root_login=values.get("permitrootlogin", ""),
+        password_authentication=values.get("passwordauthentication", ""),
+        pubkey_authentication=values.get("pubkeyauthentication", ""),
+        kbd_interactive_authentication=values.get("kbdinteractiveauthentication", ""),
+        authentication_methods=values.get("authenticationmethods", ""),
+    )
+
+
+def admin_usernames() -> tuple[str, ...]:
+    """Return root/UID0 and sudo-group accounts, sorted with root first."""
+    sudo_members = _sudo_group_members()
+    result: set[str] = set(sudo_members)
+    for entry in pwd.getpwall():
+        if entry.pw_uid == 0:
+            result.add(entry.pw_name)
+    return tuple(sorted(result, key=lambda value: (value != "root", value)))
+
+
+def inspect_admin_accounts(
+    *,
+    address: str = "127.0.0.1",
+) -> tuple[AdminAccountState, ...]:
+    sudo_members = _sudo_group_members()
+    states: list[AdminAccountState] = []
+    for username in admin_usernames():
+        try:
+            entry = pwd.getpwnam(username)
+        except KeyError:
+            continue
+        states.append(AdminAccountState(
+            username=username,
+            uid=entry.pw_uid,
+            uid0=entry.pw_uid == 0,
+            sudo_group=username in sudo_members,
+            effective_sudo=True if entry.pw_uid == 0 else effective_sudo(username),
+            sudo_nopasswd_managed=_managed_nopasswd(username),
+            authorized_keys=authorized_key_count(username),
+            password=password_state(username),
+            totp=totp_state(username),
+            effective_ssh=sshd_effective(username, address=address),
+        ))
+    return tuple(states)
