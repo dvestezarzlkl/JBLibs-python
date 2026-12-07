@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "commit_message": "JBLibs 1.2.42: honor actual user home for authorized_keys",
+  "commit_message": "Fix managed SSH key Include for actual user home",
   "replacements": [
     {
       "path": "systemUserManager.py",
@@ -9,45 +9,21 @@
       "expected": 1
     },
     {
-      "path": "__init__.py",
-      "old": "__version__ = \"1.2.41\"\n\n# 1.2.41: reusable interactive IPv4/IPv6 CIDR list editor with canonical normalization",
-      "new": "__version__ = \"1.2.42\"\n\n# 1.2.42: SSH managed-key Include writes authorized_keys through the user's real home path, including /root\n# 1.2.41: reusable interactive IPv4/IPv6 CIDR list editor with canonical normalization",
+      "path": "tests/test_ssh_security.py",
+      "old": "from libs.JBLibs import ssh_security as sec",
+      "new": "from libs.JBLibs import ssh_security as sec\nfrom libs.JBLibs import systemUserManager as user_manager",
+      "expected": 1
+    },
+    {
+      "path": "tests/test_ssh_security.py",
+      "old": "    def test_password_state(self):\n        for output, expected in (",
+      "new": "    def test_managed_key_include_uses_resolved_authorized_keys_path(self):\n        with tempfile.TemporaryDirectory() as tmp:\n            home = Path(tmp) / \"root-home\"\n            manager = home / \".ssh\" / \"sshManager\"\n            manager.mkdir(parents=True)\n            public_key = \"ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAITestPayload root@example\"\n            (manager / \"imported.pub\").write_text(public_key + \"\\n\", encoding=\"utf-8\")\n            authorized = home / \".ssh\" / \"authorized_keys\"\n            authorized.write_text(\"\", encoding=\"utf-8\")\n            with (\n                patch.object(user_manager.sshMng, \"checkKeyIncluded\", return_value=False),\n                patch.object(user_manager.sshMng, \"getDirPath_sshManager\", return_value=str(manager)),\n                patch.object(user_manager.sshMng, \"getFilePath_auth\", return_value=str(authorized)) as auth_path,\n                patch.object(user_manager, \"anyKey\"),\n            ):\n                error = user_manager.sshMng.addKey(\"root\", \"imported\")\n            self.assertIsNone(error)\n            auth_path.assert_called_once_with(\"root\")\n            self.assertEqual(authorized.read_text(encoding=\"utf-8\"), public_key + \"\\n\")\n\n    def test_password_state(self):\n        for output, expected in (",
       "expected": 1
     },
     {
       "path": "Readme.md",
-      "old": "v1.2.41\n\n## systemUserManager\n\nDoplněné bezpečné lock/unlock Unix hesla přes `passwd -l/-u`; lock nemaže SSH klíče ani nemění sshd `PasswordAuthentication` policy. Změna hesla u zamčeného účtu zachová stav LOCK, takže odemknutí zůstává explicitní akcí.",
-      "new": "v1.2.42\n\n## systemUserManager\n\nSSH managed-key Include zapisuje `authorized_keys` přes skutečný home systémového uživatele z passwd databáze; funguje tedy stejně pro běžné účty i root v `/root`.\n\nDoplněné bezpečné lock/unlock Unix hesla přes `passwd -l/-u`; lock nemaže SSH klíče ani nemění sshd `PasswordAuthentication` policy. Změna hesla u zamčeného účtu zachová stav LOCK, takže odemknutí zůstává explicitní akcí.",
-      "expected": 1
-    },
-    {
-      "path": ".github/workflows/test-system-user-manager.yml",
-      "old": "      - \"tests/test_system_user_password.py\"\n      - \"tests/test_session_ack.py\"",
-      "new": "      - \"tests/test_system_user_password.py\"\n      - \"tests/test_system_user_keys.py\"\n      - \"tests/test_session_ack.py\"",
-      "expected": 2
-    },
-    {
-      "path": ".github/workflows/test-system-user-manager.yml",
-      "old": "        run: PYTHONPATH=/tmp/jblibs-test python -m py_compile systemUserManager.py session_ack.py ssh_security.py tests/test_system_user_shell.py tests/test_system_user_password.py tests/test_session_ack.py tests/test_ssh_security.py",
-      "new": "        run: PYTHONPATH=/tmp/jblibs-test python -m py_compile systemUserManager.py session_ack.py ssh_security.py tests/test_system_user_shell.py tests/test_system_user_password.py tests/test_system_user_keys.py tests/test_session_ack.py tests/test_ssh_security.py",
-      "expected": 1
-    },
-    {
-      "path": ".github/workflows/test-system-user-manager.yml",
-      "old": "        run: PYTHONPATH=/tmp/jblibs-test python -m unittest -v tests.test_system_user_shell tests.test_system_user_password tests.test_session_ack tests.test_ssh_security",
-      "new": "        run: PYTHONPATH=/tmp/jblibs-test python -m unittest -v tests.test_system_user_shell tests.test_system_user_password tests.test_system_user_keys tests.test_session_ack tests.test_ssh_security",
-      "expected": 1
-    },
-    {
-      "path": ".github/workflows/test-fs-utils.yml",
-      "old": "          assert version == \"1.2.41\"",
-      "new": "          assert version == \"1.2.42\"",
-      "expected": 1
-    },
-    {
-      "path": ".github/workflows/test-sftp-rw-reconcile.yml",
-      "old": "assert v == \"1.2.41\"'",
-      "new": "assert v == \"1.2.42\"'",
+      "old": "## systemUserManager\n\nDoplněné bezpečné lock/unlock Unix hesla",
+      "new": "## systemUserManager\n\nManaged SSH key Include používá skutečný home systémového uživatele z passwd databáze, takže správně zapisuje i root do `/root/.ssh/authorized_keys`.\n\nDoplněné bezpečné lock/unlock Unix hesla",
       "expected": 1
     }
   ]
