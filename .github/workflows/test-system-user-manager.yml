@@ -4,22 +4,22 @@ on:
   pull_request:
     paths:
       - "systemUserManager.py"
-      - "session_ack.py"
+      - "session_ack.py"\n      - "ssh_security.py"
       - "helper.py"
       - "__init__.py"
       - "tests/test_system_user_shell.py"
-      - "tests/test_session_ack.py"
+      - "tests/test_session_ack.py"\n      - "tests/test_ssh_security.py"
       - ".github/workflows/test-system-user-manager.yml"
   push:
     branches:
       - main
     paths:
       - "systemUserManager.py"
-      - "session_ack.py"
+      - "session_ack.py"\n      - "ssh_security.py"
       - "helper.py"
       - "__init__.py"
       - "tests/test_system_user_shell.py"
-      - "tests/test_session_ack.py"
+      - "tests/test_session_ack.py"\n      - "tests/test_ssh_security.py"
       - ".github/workflows/test-system-user-manager.yml"
 
 permissions:
@@ -43,6 +43,6 @@ jobs:
           ln -s "$GITHUB_WORKSPACE" /tmp/jblibs-test/libs/JBLibs
           mkdir -p log
       - name: Compile source and tests
-        run: PYTHONPATH=/tmp/jblibs-test python -m py_compile systemUserManager.py session_ack.py tests/test_system_user_shell.py tests/test_session_ack.py
+        run: PYTHONPATH=/tmp/jblibs-test python -m py_compile systemUserManager.py session_ack.py ssh_security.py tests/test_system_user_shell.py tests/test_session_ack.py tests/test_ssh_security.py
       - name: Run SSH system-user tests
-        run: PYTHONPATH=/tmp/jblibs-test python -m unittest -v tests.test_system_user_shell tests.test_session_ack
+        run: PYTHONPATH=/tmp/jblibs-test python -m unittest -v tests.test_system_user_shell tests.test_session_ack tests.test_ssh_security
