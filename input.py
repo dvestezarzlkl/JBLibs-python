@@ -19,7 +19,7 @@ from typing import TYPE_CHECKING
 if TYPE_CHECKING:
     from .c_menu import c_menu_block_items
     
-__VERSION__ = "3.1.0"
+__VERSION__ = "3.2.0"
     
 confirm_choices: list[tuple[str, str]] = [
     ['y', TXT_INPUT_YES],
