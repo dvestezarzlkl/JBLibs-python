@@ -1,0 +1,54 @@
+{
+  "version": 1,
+  "commit_message": "JBLibs 1.2.42: honor actual user home for authorized_keys",
+  "replacements": [
+    {
+      "path": "systemUserManager.py",
+      "old": "        authorized_keys = f\"/home/{username}/.ssh/authorized_keys\"\n        with open(authorized_keys, 'a') as f:\n            f.write(public_key + '\\n')",
+      "new": "        authorized_keys = sshMng.getFilePath_auth(username)\n        with open(authorized_keys, 'a') as f:\n            f.write(public_key + '\\n')",
+      "expected": 1
+    },
+    {
+      "path": "__init__.py",
+      "old": "__version__ = \"1.2.41\"\n\n# 1.2.41: reusable interactive IPv4/IPv6 CIDR list editor with canonical normalization",
+      "new": "__version__ = \"1.2.42\"\n\n# 1.2.42: SSH managed-key Include writes authorized_keys through the user's real home path, including /root\n# 1.2.41: reusable interactive IPv4/IPv6 CIDR list editor with canonical normalization",
+      "expected": 1
+    },
+    {
+      "path": "Readme.md",
+      "old": "v1.2.41\n\n## systemUserManager\n\nDoplněné bezpečné lock/unlock Unix hesla přes `passwd -l/-u`; lock nemaže SSH klíče ani nemění sshd `PasswordAuthentication` policy. Změna hesla u zamčeného účtu zachová stav LOCK, takže odemknutí zůstává explicitní akcí.",
+      "new": "v1.2.42\n\n## systemUserManager\n\nSSH managed-key Include zapisuje `authorized_keys` přes skutečný home systémového uživatele z passwd databáze; funguje tedy stejně pro běžné účty i root v `/root`.\n\nDoplněné bezpečné lock/unlock Unix hesla přes `passwd -l/-u`; lock nemaže SSH klíče ani nemění sshd `PasswordAuthentication` policy. Změna hesla u zamčeného účtu zachová stav LOCK, takže odemknutí zůstává explicitní akcí.",
+      "expected": 1
+    },
+    {
+      "path": ".github/workflows/test-system-user-manager.yml",
+      "old": "      - \"tests/test_system_user_password.py\"\n      - \"tests/test_session_ack.py\"",
+      "new": "      - \"tests/test_system_user_password.py\"\n      - \"tests/test_system_user_keys.py\"\n      - \"tests/test_session_ack.py\"",
+      "expected": 2
+    },
+    {
+      "path": ".github/workflows/test-system-user-manager.yml",
+      "old": "        run: PYTHONPATH=/tmp/jblibs-test python -m py_compile systemUserManager.py session_ack.py ssh_security.py tests/test_system_user_shell.py tests/test_system_user_password.py tests/test_session_ack.py tests/test_ssh_security.py",
+      "new": "        run: PYTHONPATH=/tmp/jblibs-test python -m py_compile systemUserManager.py session_ack.py ssh_security.py tests/test_system_user_shell.py tests/test_system_user_password.py tests/test_system_user_keys.py tests/test_session_ack.py tests/test_ssh_security.py",
+      "expected": 1
+    },
+    {
+      "path": ".github/workflows/test-system-user-manager.yml",
+      "old": "        run: PYTHONPATH=/tmp/jblibs-test python -m unittest -v tests.test_system_user_shell tests.test_system_user_password tests.test_session_ack tests.test_ssh_security",
+      "new": "        run: PYTHONPATH=/tmp/jblibs-test python -m unittest -v tests.test_system_user_shell tests.test_system_user_password tests.test_system_user_keys tests.test_session_ack tests.test_ssh_security",
+      "expected": 1
+    },
+    {
+      "path": ".github/workflows/test-fs-utils.yml",
+      "old": "          assert version == \"1.2.41\"",
+      "new": "          assert version == \"1.2.42\"",
+      "expected": 1
+    },
+    {
+      "path": ".github/workflows/test-sftp-rw-reconcile.yml",
+      "old": "assert v == \"1.2.41\"'",
+      "new": "assert v == \"1.2.42\"'",
+      "expected": 1
+    }
+  ]
+}
