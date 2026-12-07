@@ -639,6 +639,11 @@ class sshMng:
             str: chyba, pokud došlo k chybě
             None: pokud OK
         """
+        # Zachovej explicitní lock stav. chpasswd může přepsáním shadow hashe
+        # zamčený účet odemknout, což nesmí být vedlejší efekt změny hesla.
+        from .ssh_security import password_state
+        was_locked = password_state(username).locked is True
+
         # Získání nového hesla od uživatele
         pwd = get_pwd_confirm(f"{TXT_SSH_MNG_032}: ")
         if not pwd:
@@ -647,13 +652,22 @@ class sshMng:
         try:
             # Použití chpasswd pro změnu hesla uživatele
             subprocess.run(['chpasswd'], input=f"{username}:{pwd}", text=True, check=True)
-            print( TXT_SSH_MNG_033.format(name=username))
-        except subprocess.CalledProcessError as e:
+        except (OSError, subprocess.CalledProcessError) as e:
             log.error(
                 TXT_SSH_MNG_034.format(name=username, e=e),
                 exc_info=True
             )
             return TXT_ERROR_OCCURRED
+
+        if was_locked:
+            if (error := sshMng.lockSystemUserPwd(username)):
+                log.error(
+                    "Password for %s changed but the previous lock state could not be restored.",
+                    username,
+                )
+                return error
+
+        print(TXT_SSH_MNG_033.format(name=username))
         anyKey()
         return None
        
