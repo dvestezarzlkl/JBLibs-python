@@ -806,6 +806,52 @@ class smbHelp:
                     raise RuntimeError(f"Failed to mount configured CIFS mount {target}: {stderr}") from e
 
     @staticmethod
+    def mountConfiguredManagedCIFSWithRecovery(
+        mounts:list[tuple[str, str]],
+        *,
+        allow_samba_restart:bool,
+    )->None:
+        """Mount affected managed CIFS shares with one full smbd recovery retry.
+
+        Established connections on older Samba versions can survive a successful
+        reload/close-share sequence. Only when the first managed remount really
+        fails do we restart smbd once and retry the still-unmounted targets.
+        """
+        try:
+            smbHelp.mountConfiguredManagedCIFS(mounts)
+            return
+        except RuntimeError as first_error:
+            if not allow_samba_restart or not mounts:
+                raise
+            log.warning(
+                "Managed CIFS remount failed after Samba reload/close-share; "
+                f"performing one full smbd restart recovery: {first_error}"
+            )
+            if not restartSambaService():
+                raise RuntimeError(
+                    f"Managed CIFS remount failed and Samba restart recovery failed: {first_error}"
+                ) from first_error
+
+            mounted_targets = {
+                target for _, target in smbHelp.getMountedManagedCIFS()
+            }
+            retry_mounts = [
+                item for item in mounts if item[1] not in mounted_targets
+            ]
+            if not retry_mounts:
+                log.info(
+                    "All affected managed CIFS targets are mounted after Samba restart."
+                )
+                return
+            try:
+                smbHelp.mountConfiguredManagedCIFS(retry_mounts)
+            except RuntimeError as retry_error:
+                raise RuntimeError(
+                    "Managed CIFS remount still failed after one full Samba restart: "
+                    f"{retry_error}"
+                ) from retry_error
+
+    @staticmethod
     def closeQueuedSambaShares()->bool:
         """Close established connections only for managed shares changed in this batch.
 
@@ -941,7 +987,10 @@ class smbHelp:
             if not smbHelp.reloadSystemdDaemon():
                 raise RuntimeError("Failed to reload systemd after CIFS fstab changes.")
 
-            smbHelp.mountConfiguredManagedCIFS(affected_configured_mounts)
+            smbHelp.mountConfiguredManagedCIFSWithRecovery(
+                affected_configured_mounts,
+                allow_samba_restart=smbHelp.requireSambaRestart,
+            )
             log.info("Samba/CIFS mountpoint transaction completed successfully.")
             return True
         except Exception as e:
@@ -959,38 +1008,35 @@ class smbHelp:
     def waitSambaAlive(timeout: float = 5.0, interval: float = 0.1) -> bool:
         """
         Počká, až bude Samba (smbd) skutečně připravena.
-        Testuje:
-        - systemctl is-active smbd
-        - TCP handshake na port 445
-        Args:
-            timeout (float): maximální čekací doba v sekundách
-            interval (float): interval dotazování v sekundách
-        Returns:
-            bool: True pokud je Samba živá a připravená, False při timeoutu
+        Na systemd hostu vyžaduje současně active službu i TCP handshake na 445;
+        pokud systemctl nelze spustit, použije TCP jako kompatibilní fallback.
         """
         end = time.time() + timeout
 
         while time.time() < end:
-            # 1) Systemd stav
+            service_active: bool | None = None
             try:
                 proc = subprocess.run(
                     ["systemctl", "is-active", "--quiet", "smbd"],
                     stdout=subprocess.DEVNULL,
                     stderr=subprocess.DEVNULL,
                 )
-                if proc.returncode == 0:
-                    log.debug("Samba smbd reported active by systemd.")
-                    return True
-            except Exception:
-                pass  # ignorujeme, systém může běžet bez systemd
+                service_active = proc.returncode == 0
+            except OSError:
+                service_active = None
 
-            # 2) TCP handshake test
+            if service_active is False:
+                time.sleep(interval)
+                continue
+
             sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
             sock.settimeout(interval)
             try:
                 sock.connect(("127.0.0.1", 445))
                 sock.close()
-                log.debug("Samba port 445 accepted TCP connect().")
+                log.debug(
+                    "Samba is ready: service active/unknown and TCP 445 accepted."
+                )
                 return True
             except Exception:
                 sock.close()
@@ -1040,16 +1086,46 @@ def initEnsureSamba():
         smbHelp.ensureSambaUserExists(password)
         __INIT_DONE__ = True
     
+def validateSambaConfig()->bool:
+    """Validate the current Samba configuration before reload/restart."""
+    testparm = shutil.which("testparm")
+    if testparm is None:
+        for fallback in ("/usr/bin/testparm", "/usr/sbin/testparm"):
+            if os.path.isfile(fallback) and os.access(fallback, os.X_OK):
+                testparm = fallback
+                break
+    if testparm is None:
+        log.error(" < Cannot validate Samba config: testparm was not found.")
+        return False
+    try:
+        proc = subprocess.run(
+            [testparm, "-s"],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+        )
+    except OSError as e:
+        log.error(f" < Failed to execute Samba config validation: {e}")
+        return False
+    if proc.returncode != 0:
+        stderr = proc.stderr.decode(errors="replace").strip() if proc.stderr else f"return code {proc.returncode}"
+        log.error(f" < Samba configuration validation failed: {stderr}")
+        return False
+    return True
+
+
 def restartSambaService()->bool:
-    """Restartuje samba službu
+    """Restartuje samba službu pouze po úspěšné validaci konfigurace.
     Returns:
         bool: True pokud byl restart úspěšný, False pokud došlo k chybě
     """
     SRVNM="Samba"
     SRV="smbd"
-    
+
     log.info(f"Restarting {SRVNM} service")
-    
+    if not validateSambaConfig():
+        log.error(" < Refusing to restart Samba with invalid configuration.")
+        return False
+
     s=c_service(SRV)
     if s.exists() is False:
         log.error(f" < {SRVNM} - {SRV} service does not exist on this system.")
@@ -1075,6 +1151,9 @@ def restartSambaService()->bool:
 def reloadSambaService()->bool:
     """Načte změny konfigurace smbd bez přerušení relací; při nepodporovaném reloadu použije restart."""
     SRV = "smbd"
+    if not validateSambaConfig():
+        log.error(" < Refusing to reload Samba with invalid configuration.")
+        return False
     service = c_service(SRV)
     if service.exists() is False:
         log.error(" < Samba - smbd service does not exist on this system.")
