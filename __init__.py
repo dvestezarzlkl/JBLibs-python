@@ -1,5 +1,6 @@
-__version__ = "1.2.39"
+__version__ = "1.2.40"
 
+# 1.2.40: password changes preserve an existing Unix password lock; unlock remains explicit
 # 1.2.39: reusable Unix password lock/unlock helpers for system users
 # 1.2.38: read-only SSH administrator security audit (UID0/sudo, keys, password, TOTP/PAM, effective sshd)
 
