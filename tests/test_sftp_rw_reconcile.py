@@ -234,6 +234,55 @@ class SambaBatchTransactionTests(unittest.TestCase):
                 samba_module.smbHelp.mountConfiguredManagedCIFS([(source, target)])
 
         run.assert_called_once()
+
+    def test_mount_failure_restarts_samba_once_and_retries_only_missing_targets(self):
+        first = ("//127.0.0.1/sftp_mount_alice_docs", "/jail/alice/docs")
+        second = ("//127.0.0.1/sftp_mount_alice_tmp", "/jail/alice/tmp")
+        error = RuntimeError("stale Samba service connection")
+        with (
+            patch.object(
+                samba_module.smbHelp,
+                "mountConfiguredManagedCIFS",
+                side_effect=[error, None],
+            ) as mount,
+            patch.object(samba_module, "restartSambaService", return_value=True) as restart,
+            patch.object(
+                samba_module.smbHelp,
+                "getMountedManagedCIFS",
+                return_value=[first],
+            ),
+        ):
+            samba_module.smbHelp.mountConfiguredManagedCIFSWithRecovery(
+                [first, second],
+                allow_samba_restart=True,
+            )
+
+        restart.assert_called_once_with()
+        self.assertEqual(
+            mount.call_args_list,
+            [
+                unittest.mock.call([first, second]),
+                unittest.mock.call([second]),
+            ],
+        )
+
+    def test_mount_failure_without_restart_permission_fails_immediately(self):
+        mount = [("//127.0.0.1/sftp_mount_alice_docs", "/jail/alice/docs")]
+        error = RuntimeError("permission denied")
+        with (
+            patch.object(
+                samba_module.smbHelp,
+                "mountConfiguredManagedCIFS",
+                side_effect=error,
+            ),
+            patch.object(samba_module, "restartSambaService") as restart,
+        ):
+            with self.assertRaisesRegex(RuntimeError, "permission denied"):
+                samba_module.smbHelp.mountConfiguredManagedCIFSWithRecovery(
+                    mount,
+                    allow_samba_restart=False,
+                )
+        restart.assert_not_called()
         sleep.assert_not_called()
 
     def test_remove_queue_keeps_target_recreated_in_same_batch(self):
@@ -305,9 +354,77 @@ class SambaBatchTransactionTests(unittest.TestCase):
     def test_close_share_failure_falls_back_to_full_samba_restart(self):
         configured = [("//127.0.0.1/sftp_mount_alice_docs", "/jail/alice/docs")]
         samba_module.smbHelp.requireSambaRestart = True
-        with patch.object(samba_module.smbHelp, "getMountedManagedCIFS", return_value=configured), patch.object(samba_module.smbHelp, "getConfiguredManagedCIFS", return_value=configured), patch.object(samba_module.smbHelp, "unmountManagedCIFS"), patch.object(samba_module.smbHelp, "removeQueuedMountpointDirectories", return_value=True), patch.object(samba_module.smbHelp, "prepareConfiguredMountpointDirectories"), patch.object(samba_module, "reloadSambaService", return_value=True), patch.object(samba_module.smbHelp, "closeQueuedSambaShares", return_value=False), patch.object(samba_module, "restartSambaService", return_value=True) as restart, patch.object(samba_module.smbHelp, "reloadSystemdDaemon", return_value=True), patch.object(samba_module.smbHelp, "mountConfiguredManagedCIFS"):
+        with patch.object(samba_module.smbHelp, "getMountedManagedCIFS", return_value=configured), patch.object(samba_module.smbHelp, "getConfiguredManagedCIFS", return_value=configured), patch.object(samba_module.smbHelp, "unmountManagedCIFS"), patch.object(samba_module.smbHelp, "removeQueuedMountpointDirectories", return_value=True), patch.object(samba_module.smbHelp, "prepareConfiguredMountpointDirectories"), patch.object(samba_module, "reloadSambaService", return_value=True), patch.object(samba_module.smbHelp, "closeQueuedSambaShares", return_value=False), patch.object(samba_module, "restartSambaService", return_value=True) as restart, patch.object(samba_module.smbHelp, "reloadSystemdDaemon", return_value=True), patch.object(samba_module.smbHelp, "mountConfiguredManagedCIFSWithRecovery"):
             self.assertTrue(samba_module.smbHelp.finalizeMountpointChanges())
         restart.assert_called_once_with()
+
+    def test_finalize_uses_mount_recovery_for_changed_samba_config(self):
+        configured = [("//127.0.0.1/sftp_mount_alice_docs", "/jail/alice/docs")]
+        samba_module.smbHelp.requireSambaRestart = True
+        with (
+            patch.object(samba_module.smbHelp, "getMountedManagedCIFS", return_value=configured),
+            patch.object(samba_module.smbHelp, "getConfiguredManagedCIFS", return_value=configured),
+            patch.object(samba_module.smbHelp, "unmountManagedCIFS"),
+            patch.object(samba_module.smbHelp, "removeQueuedMountpointDirectories", return_value=True),
+            patch.object(samba_module.smbHelp, "prepareConfiguredMountpointDirectories"),
+            patch.object(samba_module, "reloadSambaService", return_value=True),
+            patch.object(samba_module.smbHelp, "closeQueuedSambaShares", return_value=True),
+            patch.object(samba_module.smbHelp, "reloadSystemdDaemon", return_value=True),
+            patch.object(samba_module.smbHelp, "mountConfiguredManagedCIFSWithRecovery") as mount,
+        ):
+            self.assertTrue(samba_module.smbHelp.finalizeMountpointChanges())
+        mount.assert_called_once_with(configured, allow_samba_restart=True)
+
+
+class SambaServiceValidationTests(unittest.TestCase):
+    def test_wait_samba_alive_requires_tcp_even_when_systemd_is_active(self):
+        proc = types.SimpleNamespace(returncode=0)
+        sock = MagicMock()
+        sock.connect.side_effect = OSError("not ready")
+        with (
+            patch.object(samba_module.time, "time", side_effect=[0.0, 0.0, 1.0]),
+            patch.object(samba_module.time, "sleep"),
+            patch.object(samba_module.subprocess, "run", return_value=proc),
+            patch.object(samba_module.socket, "socket", return_value=sock),
+        ):
+            self.assertFalse(
+                samba_module.smbHelp.waitSambaAlive(timeout=0.5, interval=0.1)
+            )
+        sock.connect.assert_called_once_with(("127.0.0.1", 445))
+
+    def test_wait_samba_alive_accepts_active_service_with_tcp_445(self):
+        proc = types.SimpleNamespace(returncode=0)
+        sock = MagicMock()
+        with (
+            patch.object(samba_module.time, "time", side_effect=[0.0, 0.0]),
+            patch.object(samba_module.subprocess, "run", return_value=proc),
+            patch.object(samba_module.socket, "socket", return_value=sock),
+        ):
+            self.assertTrue(
+                samba_module.smbHelp.waitSambaAlive(timeout=0.5, interval=0.1)
+            )
+        sock.connect.assert_called_once_with(("127.0.0.1", 445))
+
+    def test_restart_refuses_invalid_samba_config(self):
+        with (
+            patch.object(samba_module, "validateSambaConfig", return_value=False),
+            patch.object(samba_module, "c_service") as service,
+        ):
+            self.assertFalse(samba_module.restartSambaService())
+        service.assert_not_called()
+
+    def test_validate_samba_config_runs_testparm(self):
+        proc = types.SimpleNamespace(returncode=0, stdout=b"", stderr=b"")
+        with (
+            patch.object(samba_module.shutil, "which", return_value="/usr/bin/testparm"),
+            patch.object(samba_module.subprocess, "run", return_value=proc) as run,
+        ):
+            self.assertTrue(samba_module.validateSambaConfig())
+        run.assert_called_once_with(
+            ["/usr/bin/testparm", "-s"],
+            stdout=samba_module.subprocess.PIPE,
+            stderr=samba_module.subprocess.PIPE,
+        )
 
 
 class SftpUserCleanupTests(unittest.TestCase):

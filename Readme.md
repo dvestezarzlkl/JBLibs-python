@@ -2,7 +2,11 @@
 
 Soubor pomocných knihoven pro python, changelog viz git změny
 
-v1.2.42
+v1.2.43
+
+## SFTP / Samba remount recovery
+
+Samba konfigurace se před reload/restart ověřuje přes `testparm -s`. Pokud po běžném `reload smbd + smbcontrol close-share` skutečný managed CIFS remount stále selže, provede se právě jeden plný restart `smbd` a znovu se připojí jen dosud nenamountované dotčené targety. Moderní systémy tedy zůstávají na šetrném reloadu, starší Samba dostává recovery až po reálném selhání remountu.
 
 ## SFTP / sshd compatibility
 
