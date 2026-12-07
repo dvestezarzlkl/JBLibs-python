@@ -3,19 +3,23 @@ name: Test SSH system-user discovery
 on:
   pull_request:
     paths:
-      - "systemUserManager.py"\n      - "session_ack.py"\n      - "session_ack.py"
+      - "systemUserManager.py"
+      - "session_ack.py"
       - "helper.py"
       - "__init__.py"
-      - "tests/test_system_user_shell.py"\n      - "tests/test_session_ack.py"\n      - "tests/test_session_ack.py"
+      - "tests/test_system_user_shell.py"
+      - "tests/test_session_ack.py"
       - ".github/workflows/test-system-user-manager.yml"
   push:
     branches:
       - main
     paths:
       - "systemUserManager.py"
+      - "session_ack.py"
       - "helper.py"
       - "__init__.py"
       - "tests/test_system_user_shell.py"
+      - "tests/test_session_ack.py"
       - ".github/workflows/test-system-user-manager.yml"
 
 permissions:
