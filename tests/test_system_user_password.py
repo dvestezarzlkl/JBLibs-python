@@ -1,11 +1,73 @@
 import subprocess
 import unittest
-from unittest.mock import patch
+from types import SimpleNamespace
+from unittest.mock import call, patch
 
 from libs.JBLibs.systemUserManager import sshMng
 
 
 class SystemUserPasswordLockTests(unittest.TestCase):
+    def test_change_password_restores_previous_lock(self):
+        with (
+            patch(
+                'libs.JBLibs.ssh_security.password_state',
+                return_value=SimpleNamespace(locked=True),
+            ),
+            patch(
+                'libs.JBLibs.systemUserManager.get_pwd_confirm',
+                return_value='new-secret',
+            ),
+            patch(
+                'libs.JBLibs.systemUserManager.userExists',
+                return_value=True,
+            ),
+            patch(
+                'libs.JBLibs.systemUserManager.subprocess.run',
+            ) as run,
+            patch('libs.JBLibs.systemUserManager.anyKey'),
+        ):
+            self.assertIsNone(sshMng.changeSystemUserPwd('alice'))
+        self.assertEqual(
+            run.call_args_list,
+            [
+                call(
+                    ['chpasswd'],
+                    input='alice:new-secret',
+                    text=True,
+                    check=True,
+                ),
+                call(
+                    ['passwd', '-l', 'alice'],
+                    check=True,
+                    capture_output=True,
+                    text=True,
+                ),
+            ],
+        )
+
+    def test_change_password_does_not_lock_previously_unlocked_user(self):
+        with (
+            patch(
+                'libs.JBLibs.ssh_security.password_state',
+                return_value=SimpleNamespace(locked=False),
+            ),
+            patch(
+                'libs.JBLibs.systemUserManager.get_pwd_confirm',
+                return_value='new-secret',
+            ),
+            patch(
+                'libs.JBLibs.systemUserManager.subprocess.run',
+            ) as run,
+            patch('libs.JBLibs.systemUserManager.anyKey'),
+        ):
+            self.assertIsNone(sshMng.changeSystemUserPwd('alice'))
+        run.assert_called_once_with(
+            ['chpasswd'],
+            input='alice:new-secret',
+            text=True,
+            check=True,
+        )
+
     @patch('libs.JBLibs.systemUserManager.subprocess.run')
     @patch('libs.JBLibs.systemUserManager.userExists', return_value=True)
     def test_lock_uses_passwd_l(self, exists, run):
