@@ -23,7 +23,7 @@
     {
       "path": "sftp/user.py",
       "old": "            # odstraníme sshd konfiguraci\n            log.info(f\"Removing sshd configuration for user {self.username}.\")\n            remove_sshd_config(self.username)\n            \n            # cleanup ssh souborů",
-      "new": "            # odstraníme sshd konfiguraci\n            log.info(f\"Removing sshd configuration for user {self.username}.\")\n            if not remove_sshd_config(self.username):\n                raise RuntimeError(\n                    f\"Failed to remove managed sshd configuration for user {self.username}.\"\n                )\n            \n            # cleanup ssh souborů",
+      "new": "            # odstraníme sshd konfiguraci\n            log.info(f\"Removing sshd configuration for user {self.username}.\")\n            if not remove_sshd_config(self.username):\n                raise RuntimeError(\n                    f\"Failed to remove managed sshd configuration for user {self.username}.\"\n                )\n\n            # cleanup ssh souborů",
       "expected": 1
     },
     {
