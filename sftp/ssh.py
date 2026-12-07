@@ -164,9 +164,16 @@ def _global_include_patterns(config_path: str) -> tuple[str, ...]:
 def _include_matches_dropin(pattern: str, config_path: str) -> bool:
     if not os.path.isabs(pattern):
         pattern = os.path.join(os.path.dirname(config_path), pattern)
-    pattern = os.path.normpath(pattern)
-    probe = os.path.normpath(os.path.join(SSHD_DIR, "sysapps-sftp-probe.conf"))
-    return fnmatch.fnmatch(probe, pattern)
+    pattern_parts = os.path.normpath(pattern).split(os.sep)
+    probe_parts = os.path.normpath(
+        os.path.join(SSHD_DIR, "sysapps-sftp-probe.conf")
+    ).split(os.sep)
+    if len(pattern_parts) != len(probe_parts):
+        return False
+    return all(
+        fnmatch.fnmatchcase(value, expected)
+        for value, expected in zip(probe_parts, pattern_parts)
+    )
 
 
 def detect_sshd_config_backend() -> str | None:

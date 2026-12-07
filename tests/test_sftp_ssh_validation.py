@@ -84,6 +84,34 @@ class SftpSshdBackendTests(unittest.TestCase):
             ):
                 self.assertEqual(ssh.detect_sshd_config_backend(), ssh._BACKEND_MAIN)
 
+    def test_commented_include_is_inactive(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            main, dropin = self._paths(tmp)
+            main.write_text(
+                f"# Include {dropin}/*.conf\nSubsystem sftp internal-sftp\n",
+                encoding="utf-8",
+            )
+            with (
+                patch.object(ssh, "SSHD_CONFIG", str(main)),
+                patch.object(ssh, "SSHD_DIR", str(dropin)),
+                patch.object(ssh, "validate_sshd_config", return_value=True),
+            ):
+                self.assertEqual(ssh.detect_sshd_config_backend(), ssh._BACKEND_MAIN)
+
+    def test_parent_glob_does_not_false_match_nested_dropin_directory(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            main, dropin = self._paths(tmp)
+            main.write_text(
+                f"Include {main.parent}/*.conf\n",
+                encoding="utf-8",
+            )
+            with (
+                patch.object(ssh, "SSHD_CONFIG", str(main)),
+                patch.object(ssh, "SSHD_DIR", str(dropin)),
+                patch.object(ssh, "validate_sshd_config", return_value=True),
+            ):
+                self.assertEqual(ssh.detect_sshd_config_backend(), ssh._BACKEND_MAIN)
+
     def test_candidate_effective_mismatch_rolls_back_main_config(self):
         with tempfile.TemporaryDirectory() as tmp:
             main, dropin = self._paths(tmp)
@@ -137,6 +165,42 @@ class SftpSshdBackendTests(unittest.TestCase):
                 patch.object(ssh, "validate_sshd_config", return_value=False),
             ):
                 self.assertIsNone(ssh.detect_sshd_config_backend())
+
+
+class EffectiveSftpValidationTests(unittest.TestCase):
+    def test_effective_validation_uses_sshd_T_C_and_checks_security_fields(self):
+        output = "\n".join([
+            "forcecommand internal-sftp",
+            "chrootdirectory /home_sftp_users/alice/__sftp__",
+            "passwordauthentication no",
+            "authorizedkeysfile /home_sftp_users/alice/.ssh/authorized_keys",
+            "x11forwarding no",
+            "allowtcpforwarding no",
+            "permittunnel no",
+        ])
+        proc = types.SimpleNamespace(returncode=0, stdout=output, stderr="")
+        with (
+            patch.object(ssh, "which", return_value="/usr/sbin/sshd"),
+            patch.object(ssh.subprocess, "run", return_value=proc) as run,
+        ):
+            self.assertTrue(
+                ssh.validate_sftp_effective(
+                    "alice",
+                    "/home_sftp_users/alice/__sftp__",
+                    "/home_sftp_users/alice/.ssh/authorized_keys",
+                )
+            )
+        run.assert_called_once_with(
+            [
+                "/usr/sbin/sshd",
+                "-T",
+                "-C",
+                "user=alice,host=localhost,addr=127.0.0.1",
+            ],
+            text=True,
+            stdout=ssh.subprocess.PIPE,
+            stderr=ssh.subprocess.PIPE,
+        )
 
 
 class RestartSshdValidationTests(unittest.TestCase):
