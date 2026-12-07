@@ -2,9 +2,9 @@
 
 Soubor pomocných knihoven pro python, changelog viz git změny
 
-v1.2.36
+v1.2.37
 
-## c_menu
+## session_ack\n\nSdílený one-shot fresh-SSH acknowledgement guard pro chráněné systémové změny. Ukládá pouze hash tokenu a metadata SSH relace; umí navíc ověřit konkrétního SSH uživatele i přes `sudo` (`SUDO_USER`).\n\n## c_menu
 
 Knihovna pro tvoření interaktivních a dynamických menu
 
