@@ -1,0 +1,194 @@
+import json
+import os
+from pathlib import Path
+import stat
+import tempfile
+import unittest
+from unittest.mock import patch
+
+from libs.JBLibs.session_ack import (
+    SessionAckError,
+    acknowledge_pending,
+    create_pending_ack,
+    is_pending_acknowledged,
+)
+
+
+class SessionAckTests(unittest.TestCase):
+    @staticmethod
+    def _origin():
+        return {
+            "SSH_CONNECTION": "10.0.0.5 41000 10.0.0.10 22",
+            "SSH_TTY": "/dev/pts/1",
+        }
+
+    @staticmethod
+    def _fresh(**extra):
+        env = {
+            "SSH_CONNECTION": "10.0.0.5 41001 10.0.0.10 22",
+            "SSH_TTY": "/dev/pts/2",
+        }
+        env.update(extra)
+        return env
+
+    def _pending(self, root: Path) -> Path:
+        return root / "run" / "jb_sys_apps" / "protected" / "pending.json"
+
+    def test_new_transport_acknowledges_token(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = self._pending(Path(tmp))
+            with patch("libs.JBLibs.session_ack.secrets.token_hex", return_value="a1b2c3d4"):
+                token = create_pending_ack(
+                    path,
+                    expires_at=1090.0,
+                    rollback_unit="jb-test",
+                    env=self._origin(),
+                    now=1000.0,
+                )
+            with (
+                patch.object(os, "geteuid", return_value=0),
+                patch("libs.JBLibs.session_ack.pwd.getpwuid") as getpwuid,
+            ):
+                getpwuid.return_value.pw_name = "root"
+                result = acknowledge_pending(
+                    token,
+                    path=path,
+                    env=self._fresh(),
+                    now=1001.0,
+                )
+
+            self.assertEqual(token, "A1B2C3D4")
+            self.assertFalse(result.already_acknowledged)
+            self.assertEqual(result.remaining_seconds, 89)
+            self.assertEqual(result.authenticated_user, "root")
+            self.assertTrue(is_pending_acknowledged(token, path=path))
+            self.assertEqual(stat.S_IMODE(path.stat().st_mode), 0o600)
+
+    def test_original_transport_is_rejected(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = self._pending(Path(tmp))
+            with patch("libs.JBLibs.session_ack.secrets.token_hex", return_value="11223344"):
+                token = create_pending_ack(
+                    path,
+                    expires_at=1090.0,
+                    rollback_unit="jb-test",
+                    env=self._origin(),
+                    now=1000.0,
+                )
+            with patch.object(os, "geteuid", return_value=0):
+                with self.assertRaisesRegex(SessionAckError, "original SSH transport"):
+                    acknowledge_pending(
+                        token,
+                        path=path,
+                        env=self._origin(),
+                        now=1001.0,
+                    )
+
+    def test_expected_user_accepts_direct_root(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = self._pending(Path(tmp))
+            with patch("libs.JBLibs.session_ack.secrets.token_hex", return_value="33445566"):
+                token = create_pending_ack(
+                    path,
+                    expires_at=1090.0,
+                    rollback_unit="jb-test",
+                    expected_user="root",
+                    env=self._origin(),
+                    now=1000.0,
+                )
+            with (
+                patch.object(os, "geteuid", return_value=0),
+                patch("libs.JBLibs.session_ack.pwd.getpwuid") as getpwuid,
+            ):
+                getpwuid.return_value.pw_name = "root"
+                result = acknowledge_pending(
+                    token,
+                    path=path,
+                    env=self._fresh(),
+                    now=1001.0,
+                )
+            self.assertEqual(result.authenticated_user, "root")
+
+    def test_expected_user_accepts_sudo_identity(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = self._pending(Path(tmp))
+            with patch("libs.JBLibs.session_ack.secrets.token_hex", return_value="55667788"):
+                token = create_pending_ack(
+                    path,
+                    expires_at=1090.0,
+                    rollback_unit="jb-test",
+                    expected_user="dvestezar",
+                    env=self._origin(),
+                    now=1000.0,
+                )
+            with patch.object(os, "geteuid", return_value=0):
+                result = acknowledge_pending(
+                    token,
+                    path=path,
+                    env=self._fresh(SUDO_USER="dvestezar"),
+                    now=1001.0,
+                )
+            self.assertEqual(result.authenticated_user, "dvestezar")
+
+    def test_expected_user_rejects_other_login(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = self._pending(Path(tmp))
+            with patch("libs.JBLibs.session_ack.secrets.token_hex", return_value="99aabbcc"):
+                token = create_pending_ack(
+                    path,
+                    expires_at=1090.0,
+                    rollback_unit="jb-test",
+                    expected_user="root",
+                    env=self._origin(),
+                    now=1000.0,
+                )
+            with patch.object(os, "geteuid", return_value=0):
+                with self.assertRaisesRegex(SessionAckError, "different user"):
+                    acknowledge_pending(
+                        token,
+                        path=path,
+                        env=self._fresh(SUDO_USER="dvestezar"),
+                        now=1001.0,
+                    )
+
+    def test_state_contains_hash_not_plain_token(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = self._pending(Path(tmp))
+            with patch("libs.JBLibs.session_ack.secrets.token_hex", return_value="deadbeef"):
+                token = create_pending_ack(
+                    path,
+                    expires_at=1090.0,
+                    rollback_unit="jb-test",
+                    expected_user="root",
+                    purpose="ssh-root-policy",
+                    env=self._origin(),
+                    now=1000.0,
+                )
+            raw = path.read_text(encoding="utf-8")
+            data = json.loads(raw)
+            self.assertNotIn(token, raw)
+            self.assertEqual(data["expected_user"], "root")
+            self.assertEqual(data["purpose"], "ssh-root-policy")
+
+    def test_non_ssh_wrong_and_expired_are_rejected(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = self._pending(Path(tmp))
+            with patch("libs.JBLibs.session_ack.secrets.token_hex", return_value="cafebabe"):
+                token = create_pending_ack(
+                    path,
+                    expires_at=1090.0,
+                    rollback_unit="jb-test",
+                    env=self._origin(),
+                    now=1000.0,
+                )
+            with patch.object(os, "geteuid", return_value=0):
+                with self.assertRaisesRegex(SessionAckError, "does not match"):
+                    acknowledge_pending("DEADBEEF", path=path, env=self._fresh(), now=1001.0)
+                with self.assertRaisesRegex(SessionAckError, "newly opened SSH"):
+                    acknowledge_pending(token, path=path, env={}, now=1001.0)
+                with self.assertRaisesRegex(SessionAckError, "expired"):
+                    acknowledge_pending(token, path=path, env=self._fresh(), now=1090.0)
+
+
+if __name__ == "__main__":
+    unittest.main()
