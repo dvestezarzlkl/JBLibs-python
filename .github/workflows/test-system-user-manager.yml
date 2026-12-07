@@ -3,10 +3,10 @@ name: Test SSH system-user discovery
 on:
   pull_request:
     paths:
-      - "systemUserManager.py"
+      - "systemUserManager.py"\n      - "session_ack.py"\n      - "session_ack.py"
       - "helper.py"
       - "__init__.py"
-      - "tests/test_system_user_shell.py"
+      - "tests/test_system_user_shell.py"\n      - "tests/test_session_ack.py"\n      - "tests/test_session_ack.py"
       - ".github/workflows/test-system-user-manager.yml"
   push:
     branches:
@@ -39,6 +39,6 @@ jobs:
           ln -s "$GITHUB_WORKSPACE" /tmp/jblibs-test/libs/JBLibs
           mkdir -p log
       - name: Compile source and tests
-        run: PYTHONPATH=/tmp/jblibs-test python -m py_compile systemUserManager.py tests/test_system_user_shell.py
+        run: PYTHONPATH=/tmp/jblibs-test python -m py_compile systemUserManager.py session_ack.py tests/test_system_user_shell.py tests/test_session_ack.py
       - name: Run SSH system-user tests
-        run: PYTHONPATH=/tmp/jblibs-test python -m unittest -v tests.test_system_user_shell
+        run: PYTHONPATH=/tmp/jblibs-test python -m unittest -v tests.test_system_user_shell tests.test_session_ack
