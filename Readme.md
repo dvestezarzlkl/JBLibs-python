@@ -4,7 +4,15 @@ Soubor pomocných knihoven pro python, changelog viz git změny
 
 v1.2.38
 
-## session_ack\n\nSdílený one-shot fresh-SSH acknowledgement guard pro chráněné systémové změny. Ukládá pouze hash tokenu a metadata SSH relace; umí navíc ověřit konkrétního SSH uživatele i přes `sudo` (`SUDO_USER`).\n\n## c_menu
+## ssh_security
+
+Read-only audit administrátorských SSH účtů: UID0/sudo, počet autorizovaných klíčů, stav hesla, Google Authenticator/PAM a efektivní `sshd -T -C` konfigurace. Nečte ani nevypisuje TOTP secret.
+
+## session_ack
+
+Sdílený one-shot fresh-SSH acknowledgement guard pro chráněné systémové změny. Ukládá pouze hash tokenu a metadata SSH relace; umí navíc ověřit konkrétního SSH uživatele i přes `sudo` (`SUDO_USER`).
+
+## c_menu
 
 Knihovna pro tvoření interaktivních a dynamických menu
 
