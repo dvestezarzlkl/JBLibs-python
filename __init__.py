@@ -1,4 +1,4 @@
-__version__ = "1.2.37"
+__version__ = "1.2.38"
 
 # 1.2.37: reusable fresh-SSH acknowledgement guard with optional expected-user verification\n# 1.2.36: SambaVault CIFS waits for smbd.service at boot; unchanged Apply migrates legacy managed fstab entries without disconnecting mounted targets
 
