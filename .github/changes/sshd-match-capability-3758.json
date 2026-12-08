@@ -1,0 +1,72 @@
+{
+  "version": 1,
+  "commit_message": "Fix SSHD Match-scope capability detection and legacy effective flag",
+  "replacements": [
+    {
+      "path": "sshd_config.py",
+      "old": "def keyboard_interactive_enabled(values: dict[str, str]) -> bool:\n    found = False\n    enabled = False\n    for key in _KEYBOARD_EFFECTIVE_KEYS:\n        if key in values:\n            found = True\n            enabled = enabled or values[key].strip().lower() == \"yes\"\n    if not found:\n        raise SshdConfigError(\n            \"sshd -T did not expose a keyboard-interactive/challenge-response setting.\"\n        )\n    return enabled",
+      "new": "def keyboard_interactive_enabled(values: dict[str, str]) -> bool:\n    \"\"\"Read the effective keyboard-interactive flag, not its global legacy default.\n\n    OpenSSH versions exposing both keys (e.g. 7.6) apply a Match override to\n    kbdinteractiveauthentication; challengeresponseauthentication is the\n    global input to that flag. OR-ing them discards the effective override.\n    Use the legacy spelling only when the effective KbdInteractive key is absent.\n    \"\"\"\n    for key in _KEYBOARD_EFFECTIVE_KEYS:\n        if key in values:\n            value = values[key].strip().lower()\n            if value not in {\"yes\", \"no\"}:\n                raise SshdConfigError(f\"Invalid effective sshd {key}: {value!r}\")\n            return value == \"yes\"\n    raise SshdConfigError(\n        \"sshd -T did not expose a keyboard-interactive/challenge-response setting.\"\n    )",
+      "expected": 1
+    },
+    {
+      "path": "sshd_config.py",
+      "old": "    probe_address: str = \"127.0.0.1\",\n) -> str:\n    \"\"\"Return a directive spelling accepted by the current sshd parser.\n\n    This is capability detection, not a distro/version check. Each candidate is\n    tested in a temporary config that prepends the directive to a copy of the\n    live main config in the same directory. It intentionally does not depend on\n    Include support, so legacy parsers can be probed too. The live configuration\n    is never mutated.\n    \"\"\"",
+      "new": "    probe_address: str = \"127.0.0.1\",\n    match_scope: bool = False,\n) -> str:\n    \"\"\"Return a directive accepted and effective in the requested parser scope.\n\n    Global and Match capabilities are distinct: older OpenSSH accepts\n    ChallengeResponseAuthentication globally but rejects it inside Match.\n    Test the requested scope on a temporary copy of the live configuration,\n    without requiring Include or changing the live config. Existing callers\n    retain the global probe unless they explicitly request match_scope=True.\n    \"\"\"",
+      "expected": 1
+    },
+    {
+      "path": "sshd_config.py",
+      "old": "            payload = (\n                f\"{directive} no\\n\"\n                + _read_text(paths.main)\n            )",
+      "new": "            live_text = _read_text(paths.main)\n            if match_scope:\n                lines = live_text.splitlines(keepends=True)\n                index = _first_match_line(lines)\n                prefix = \"\".join(lines[:index])\n                if prefix and not prefix.endswith(\"\\n\"):\n                    prefix += \"\\n\"\n                payload = (\n                    prefix\n                    + f\"Match all\\n    {directive} no\\n\"\n                    + \"\".join(lines[index:])\n                )\n            else:\n                payload = f\"{directive} no\\n\" + live_text",
+      "expected": 1
+    },
+    {
+      "path": "sshd_config.py",
+      "old": "            os.chmod(tmp, 0o600)\n            result = runner(",
+      "new": "            os.chmod(tmp, 0o600)\n            syntax = runner(\n                [_sshd_binary(), \"-t\", \"-f\", str(tmp)],\n                check=False,\n                timeout=20,\n            )\n            if syntax.returncode != 0:\n                continue\n            result = runner(",
+      "expected": 1
+    },
+    {
+      "path": "sshd_config.py",
+      "old": "        \"Current sshd supports neither KbdInteractiveAuthentication \"\n        \"nor ChallengeResponseAuthentication in a validated probe.\"",
+      "new": "        \"Current sshd supports neither KbdInteractiveAuthentication \"\n        \"nor ChallengeResponseAuthentication with an effective disabled \"\n        f\"keyboard-interactive flag in the {'Match' if match_scope else 'global'} scope.\"",
+      "expected": 1
+    },
+    {
+      "path": "__init__.py",
+      "old": "__version__ = \"1.2.44\"\n\n",
+      "new": "__version__ = \"1.2.45\"\n\n# 1.2.45: scope-aware keyboard-interactive capability probe and effective legacy flag precedence\n",
+      "expected": 1
+    },
+    {
+      "path": "Readme.md",
+      "old": "v1.2.44",
+      "new": "v1.2.45",
+      "expected": 1
+    },
+    {
+      "path": "Readme.md",
+      "old": "Backend také poskytuje transakční snapshot/restore, `sshd -t`, effective `sshd -T -C` a capability detekci názvu keyboard-interactive direktivy (`KbdInteractiveAuthentication` vs. `ChallengeResponseAuthentication`). SFTP používá stejnou vrstvu; nevlastní paralelní backend.",
+      "new": "Backend také poskytuje transakční snapshot/restore, `sshd -t`, effective `sshd -T -C` a capability detekci názvu keyboard-interactive direktivy (`KbdInteractiveAuthentication` vs. `ChallengeResponseAuthentication`). Pro per-user Match pravidla musí volající použít `match_scope=True`: OpenSSH 7.6 dovoluje první direktivu v Match, druhou pouze globálně. Pokud `sshd -T -C` vypíše oba klíče, rozhoduje efektivní `kbdinteractiveauthentication`, nikoli OR s globální hodnotou `challengeresponseauthentication`. SFTP používá stejnou vrstvu; nevlastní paralelní backend.",
+      "expected": 1
+    },
+    {
+      "path": ".github/workflows/test-sftp-rw-reconcile.yml",
+      "old": "assert v == \"1.2.44\"'",
+      "new": "assert v == \"1.2.45\"'",
+      "expected": 1
+    },
+    {
+      "path": "tests/test_sshd_config.py",
+      "old": "    def test_keyboard_interactive_enabled_is_conservative(self):\n        self.assertFalse(\n            keyboard_interactive_enabled(\n                {\"kbdinteractiveauthentication\": \"no\"}\n            )\n        )\n        self.assertTrue(\n            keyboard_interactive_enabled(\n                {\n                    \"kbdinteractiveauthentication\": \"no\",\n                    \"challengeresponseauthentication\": \"yes\",\n                }\n            )\n        )",
+      "new": "    def test_match_probe_uses_match_scope_and_effective_legacy_flag(self):\n        with tempfile.TemporaryDirectory() as tmp:\n            paths = self._paths(tmp)\n            original = (\n                \"Port 22\\nChallengeResponseAuthentication yes\\n\"\n                \"Match User external\\n    PasswordAuthentication no\\n\"\n            )\n            paths.main.write_text(original, encoding=\"utf-8\")\n            probes = []\n\n            def runner(args, check=False, timeout=20):\n                cfg = Path(args[args.index(\"-f\") + 1]).read_text(encoding=\"utf-8\")\n                probes.append(cfg)\n                if \"    ChallengeResponseAuthentication no\" in cfg:\n                    return types.SimpleNamespace(\n                        returncode=255, stdout=\"\",\n                        stderr=\"Directive not allowed within a Match block\",\n                    )\n                self.assertIn(\"Match all\\n    KbdInteractiveAuthentication no\\n\", cfg)\n                self.assertLess(cfg.index(\"Port 22\"), cfg.index(\"Match all\"))\n                self.assertLess(cfg.index(\"Match all\"), cfg.index(\"Match User external\"))\n                return types.SimpleNamespace(\n                    returncode=0,\n                    stdout=\"kbdinteractiveauthentication no\\nchallengeresponseauthentication yes\\n\",\n                    stderr=\"\",\n                )\n\n            self.assertEqual(\n                detect_keyboard_interactive_directive(\n                    paths=paths, runner=runner, probe_user=\"alice\", match_scope=True,\n                ),\n                \"KbdInteractiveAuthentication\",\n            )\n            self.assertEqual(len(probes), 2)\n            self.assertEqual(paths.main.read_text(encoding=\"utf-8\"), original)\n\n    def test_match_probe_rejects_global_only_spelling(self):\n        with tempfile.TemporaryDirectory() as tmp:\n            paths = self._paths(tmp)\n            original = \"Port 22\\nChallengeResponseAuthentication yes\\n\"\n            paths.main.write_text(original, encoding=\"utf-8\")\n\n            def runner(args, check=False, timeout=20):\n                cfg = Path(args[args.index(\"-f\") + 1]).read_text(encoding=\"utf-8\")\n                if \"Match all\\n    \" not in cfg:\n                    return types.SimpleNamespace(\n                        returncode=0, stdout=\"challengeresponseauthentication no\\n\", stderr=\"\",\n                    )\n                return types.SimpleNamespace(\n                    returncode=255, stdout=\"\", stderr=\"Directive not allowed within a Match block\",\n                )\n\n            with self.assertRaisesRegex(SshdConfigError, \"Match scope\"):\n                detect_keyboard_interactive_directive(\n                    paths=paths, runner=runner, match_scope=True,\n                )\n            self.assertEqual(paths.main.read_text(encoding=\"utf-8\"), original)\n            self.assertEqual(list(paths.main.parent.glob(\".jb-sshd-cap-*\")), [])\n\n    def test_keyboard_interactive_enabled_reads_effective_flag(self):\n        self.assertFalse(keyboard_interactive_enabled({\"kbdinteractiveauthentication\": \"no\"}))\n        self.assertFalse(keyboard_interactive_enabled({\n            \"kbdinteractiveauthentication\": \"no\",\n            \"challengeresponseauthentication\": \"yes\",\n        }))\n        self.assertTrue(keyboard_interactive_enabled({\n            \"kbdinteractiveauthentication\": \"yes\",\n            \"challengeresponseauthentication\": \"no\",\n        }))\n        self.assertTrue(keyboard_interactive_enabled({\"challengeresponseauthentication\": \"yes\"}))\n        self.assertFalse(keyboard_interactive_enabled({\"challengeresponseauthentication\": \"no\"}))\n        with self.assertRaises(SshdConfigError):\n            keyboard_interactive_enabled({\"kbdinteractiveauthentication\": \"unknown\"})",
+      "expected": 1
+    },
+    {
+      "path": "tests/test_sshd_config.py",
+      "old": "    SshdConfigPaths,\n",
+      "new": "    SshdConfigError,\n    SshdConfigPaths,\n",
+      "expected": 1
+    }
+  ]
+}
