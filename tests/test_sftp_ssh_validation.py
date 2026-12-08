@@ -36,7 +36,7 @@ class SftpSshdBackendTests(unittest.TestCase):
         return (
             patch.object(ssh, "SSHD_CONFIG", str(main)),
             patch.object(ssh, "SSHD_DIR", str(dropin)),
-            patch.object(ssh, "validate_sshd_config", return_value=True),
+            patch.object(ssh.sshd_cfg, "validate_sshd_config", return_value=None),
             patch.object(ssh, "validate_sftp_effective", return_value=effective),
             patch.object(ssh.jhlp, "userExists", return_value=True),
             patch.object(ssh, "ensureSSHDir", return_value="/home_sftp_users/alice/.ssh"),
@@ -56,7 +56,7 @@ class SftpSshdBackendTests(unittest.TestCase):
                 )
             self.assertEqual(path, str(dropin / "sftp-alice.conf"))
             self.assertTrue((dropin / "sftp-alice.conf").is_file())
-            self.assertNotIn("BEGIN SysApps SFTP", main.read_text(encoding="utf-8"))
+            self.assertNotIn("BEGIN SysApps managed SSHD: sftp:alice", main.read_text(encoding="utf-8"))
 
     def test_missing_include_uses_main_config_without_creating_dropin_dir(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -70,7 +70,7 @@ class SftpSshdBackendTests(unittest.TestCase):
             self.assertEqual(path, str(main))
             self.assertFalse(dropin.exists())
             rendered = main.read_text(encoding="utf-8")
-            self.assertIn("# BEGIN SysApps SFTP user: alice", rendered)
+            self.assertIn("# BEGIN SysApps managed SSHD: sftp:alice", rendered)
             self.assertIn("ForceCommand internal-sftp", rendered)
 
     def test_include_after_match_is_not_treated_as_global_dropin_support(self):
@@ -84,7 +84,7 @@ class SftpSshdBackendTests(unittest.TestCase):
             with (
                 patch.object(ssh, "SSHD_CONFIG", str(main)),
                 patch.object(ssh, "SSHD_DIR", str(dropin)),
-                patch.object(ssh, "validate_sshd_config", return_value=True),
+                patch.object(ssh.sshd_cfg, "validate_sshd_config", return_value=None),
             ):
                 self.assertEqual(ssh.detect_sshd_config_backend(), ssh._BACKEND_MAIN)
 
@@ -98,7 +98,7 @@ class SftpSshdBackendTests(unittest.TestCase):
             with (
                 patch.object(ssh, "SSHD_CONFIG", str(main)),
                 patch.object(ssh, "SSHD_DIR", str(dropin)),
-                patch.object(ssh, "validate_sshd_config", return_value=True),
+                patch.object(ssh.sshd_cfg, "validate_sshd_config", return_value=None),
             ):
                 self.assertEqual(ssh.detect_sshd_config_backend(), ssh._BACKEND_MAIN)
 
@@ -112,7 +112,7 @@ class SftpSshdBackendTests(unittest.TestCase):
             with (
                 patch.object(ssh, "SSHD_CONFIG", str(main)),
                 patch.object(ssh, "SSHD_DIR", str(dropin)),
-                patch.object(ssh, "validate_sshd_config", return_value=True),
+                patch.object(ssh.sshd_cfg, "validate_sshd_config", return_value=None),
             ):
                 self.assertEqual(ssh.detect_sshd_config_backend(), ssh._BACKEND_MAIN)
 
@@ -168,7 +168,11 @@ class SftpSshdBackendTests(unittest.TestCase):
             with (
                 patch.object(ssh, "SSHD_CONFIG", str(main)),
                 patch.object(ssh, "SSHD_DIR", str(dropin)),
-                patch.object(ssh, "validate_sshd_config", return_value=False),
+                patch.object(
+                    ssh.sshd_cfg,
+                    "validate_sshd_config",
+                    side_effect=ssh.sshd_cfg.SshdConfigError("invalid"),
+                ),
             ):
                 self.assertIsNone(ssh.detect_sshd_config_backend())
 
@@ -184,11 +188,15 @@ class EffectiveSftpValidationTests(unittest.TestCase):
             "allowtcpforwarding no",
             "permittunnel no",
         ])
-        proc = types.SimpleNamespace(returncode=0, stdout=output, stderr="")
-        with (
-            patch.object(ssh, "which", return_value="/usr/sbin/sshd"),
-            patch.object(ssh.subprocess, "run", return_value=proc) as run,
-        ):
+        values = {}
+        for raw in output.splitlines():
+            key, _, value = raw.partition(" ")
+            values[key] = value
+        with patch.object(
+            ssh.sshd_cfg,
+            "effective_sshd_values",
+            return_value=values,
+        ) as effective:
             self.assertTrue(
                 ssh.validate_sftp_effective(
                     "alice",
@@ -196,16 +204,10 @@ class EffectiveSftpValidationTests(unittest.TestCase):
                     "/home_sftp_users/alice/.ssh/authorized_keys",
                 )
             )
-        run.assert_called_once_with(
-            [
-                "/usr/sbin/sshd",
-                "-T",
-                "-C",
-                "user=alice,host=localhost,addr=127.0.0.1",
-            ],
-            text=True,
-            stdout=ssh.subprocess.PIPE,
-            stderr=ssh.subprocess.PIPE,
+        effective.assert_called_once_with(
+            "alice",
+            "127.0.0.1",
+            paths=ssh._shared_paths(),
         )
 
 
@@ -219,19 +221,14 @@ class RestartSshdValidationTests(unittest.TestCase):
 
         service_factory.assert_not_called()
 
-    def test_validation_runs_sshd_t(self):
-        proc = types.SimpleNamespace(returncode=0, stdout=b"", stderr=b"")
-        with (
-            patch.object(ssh, "which", return_value="/usr/sbin/sshd"),
-            patch.object(ssh.subprocess, "run", return_value=proc) as run,
-        ):
+    def test_validation_delegates_to_shared_backend(self):
+        with patch.object(
+            ssh.sshd_cfg,
+            "validate_sshd_config",
+            return_value=None,
+        ) as validate:
             self.assertTrue(ssh.validate_sshd_config())
-
-        run.assert_called_once_with(
-            ["/usr/sbin/sshd", "-t"],
-            stdout=ssh.subprocess.PIPE,
-            stderr=ssh.subprocess.PIPE,
-        )
+        validate.assert_called_once_with(paths=ssh._shared_paths())
 
     def test_valid_config_allows_existing_running_service_restart(self):
         service = MagicMock()
