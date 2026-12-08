@@ -1,13 +1,8 @@
 import logging
-from dataclasses import dataclass
-import fnmatch
 import os
 from pathlib import Path
 import pwd
 import re
-import shlex
-import subprocess
-import tempfile
 from typing import Tuple
 
 log = logging.getLogger("sshd")
@@ -21,7 +16,6 @@ pro jednotlivé SFTP uživatele, stejně jako pro správu jejich jail adresář�
 """
 
 from ...JBLibs import helper as jhlp
-from shutil import which
 from ..systemdService import c_service
 from .. import sshd_config as sshd_cfg
 
@@ -42,140 +36,6 @@ Match User {user}
     AllowTcpForwarding no
     PermitTunnel no
 """
-
-
-@dataclass(frozen=True)
-class _FileSnapshot:
-    path: str
-    existed: bool
-    content: bytes
-    mode: int | None
-
-
-def _safe_user(user: str) -> bool:
-    return isinstance(user, str) and bool(_SAFE_USER_RE.fullmatch(user))
-
-
-def _dropin_path(user: str) -> str:
-    return os.path.realpath(os.path.join(SSHD_DIR, f"sftp-{user}.conf"))
-
-
-def _main_path() -> str:
-    return os.path.realpath(SSHD_CONFIG)
-
-
-def _managed_markers(user: str) -> tuple[str, str]:
-    return (
-        f"# BEGIN SysApps SFTP user: {user}",
-        f"# END SysApps SFTP user: {user}",
-    )
-
-
-def _read_text(path: str) -> str:
-    with open(path, "r", encoding="utf-8") as handle:
-        return handle.read()
-
-
-def _snapshot(path: str) -> _FileSnapshot:
-    path = os.path.realpath(path)
-    if not os.path.exists(path):
-        return _FileSnapshot(path, False, b"", None)
-    if not os.path.isfile(path):
-        raise RuntimeError(f"Managed SSHD path is not a regular file: {path}")
-    stat = os.stat(path)
-    with open(path, "rb") as handle:
-        content = handle.read()
-    return _FileSnapshot(path, True, content, stat.st_mode & 0o777)
-
-
-def _write_atomic(path: str, content: str | bytes, *, create_parent: bool = False) -> None:
-    path = os.path.realpath(path)
-    parent = os.path.dirname(path)
-    if create_parent:
-        os.makedirs(parent, mode=0o755, exist_ok=True)
-    elif not os.path.isdir(parent):
-        raise RuntimeError(f"Parent directory does not exist: {parent}")
-
-    data = content.encode("utf-8") if isinstance(content, str) else content
-    mode = os.stat(path).st_mode & 0o777 if os.path.isfile(path) else 0o644
-    fd, staged = tempfile.mkstemp(prefix=".jb-sftp-sshd-", dir=parent)
-    try:
-        with os.fdopen(fd, "wb") as handle:
-            handle.write(data)
-            handle.flush()
-            os.fsync(handle.fileno())
-        os.chmod(staged, mode)
-        os.replace(staged, path)
-        staged = ""
-    finally:
-        if staged and os.path.exists(staged):
-            os.unlink(staged)
-
-
-def _restore(snapshot: _FileSnapshot) -> None:
-    if snapshot.existed:
-        _write_atomic(snapshot.path, snapshot.content)
-        if snapshot.mode is not None:
-            os.chmod(snapshot.path, snapshot.mode)
-    elif os.path.exists(snapshot.path):
-        os.unlink(snapshot.path)
-
-
-def _remove_managed_main_block(content: str, user: str) -> str:
-    begin, end = _managed_markers(user)
-    lines = content.splitlines(keepends=True)
-    starts = [idx for idx, line in enumerate(lines) if line.strip() == begin]
-    ends = [idx for idx, line in enumerate(lines) if line.strip() == end]
-    if not starts and not ends:
-        return content
-    if len(starts) != 1 or len(ends) != 1 or ends[0] < starts[0]:
-        raise RuntimeError(f"Malformed SysApps SFTP block for user {user}.")
-    del lines[starts[0]:ends[0] + 1]
-    return "".join(lines)
-
-
-def _render_managed_main(content: str, user: str, sftp_config: str) -> str:
-    content = _remove_managed_main_block(content, user)
-    begin, end = _managed_markers(user)
-    if content and not content.endswith("\n"):
-        content += "\n"
-    if content and not content.endswith("\n\n"):
-        content += "\n"
-    return content + begin + "\n" + sftp_config.rstrip() + "\n" + end + "\n"
-
-
-def _global_include_patterns(config_path: str) -> tuple[str, ...]:
-    patterns: list[str] = []
-    for line_no, raw in enumerate(_read_text(config_path).splitlines(), start=1):
-        try:
-            fields = shlex.split(raw, comments=True, posix=True)
-        except ValueError as exc:
-            raise RuntimeError(
-                f"Cannot parse sshd_config line {line_no}: {exc}"
-            ) from exc
-        if not fields:
-            continue
-        directive = fields[0].lower()
-        if directive == "match":
-            break
-        if directive == "include":
-            patterns.extend(fields[1:])
-    return tuple(patterns)
-
-
-def _include_matches_dropin(pattern: str, config_path: str) -> bool:
-    if not os.path.isabs(pattern):
-        pattern = os.path.join(os.path.dirname(config_path), pattern)
-    pattern_parts = os.path.normpath(pattern).split(os.sep)
-    probe_parts = os.path.normpath(
-        os.path.join(SSHD_DIR, "sysapps-sftp-probe.conf")
-    ).split(os.sep)
-    if len(pattern_parts) != len(probe_parts):
-        return False
-    return all(
-        fnmatch.fnmatchcase(value, expected)
-        for value, expected in zip(probe_parts, pattern_parts)
-    )
 
 
 def _shared_paths() -> sshd_cfg.SshdConfigPaths:
