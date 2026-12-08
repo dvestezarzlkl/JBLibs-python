@@ -38,6 +38,17 @@ Match User {user}
 """
 
 
+def _safe_user(user: str) -> bool:
+    return isinstance(user, str) and bool(_SAFE_USER_RE.fullmatch(user))
+
+
+def _managed_markers(user: str) -> tuple[str, str]:
+    return (
+        f"# BEGIN SysApps SFTP user: {user}",
+        f"# END SysApps SFTP user: {user}",
+    )
+
+
 def _shared_paths() -> sshd_cfg.SshdConfigPaths:
     return sshd_cfg.SshdConfigPaths(
         main=Path(SSHD_CONFIG),
