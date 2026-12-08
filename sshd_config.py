@@ -264,6 +264,13 @@ def _remove_marker_pair(content: str, begin: str, end: str, label: str) -> str:
         return content
     if len(starts) != 1 or len(ends) != 1 or ends[0] < starts[0]:
         raise SshdConfigError(f"Malformed SysApps sshd block: {label}")
+    # Refuse to remove a malformed block containing another managed policy.
+    for raw in lines[starts[0] + 1 : ends[0]]:
+        if raw.strip().startswith((
+            "# BEGIN SysApps managed SSHD:", "# END SysApps managed SSHD:",
+            "# BEGIN SysApps SFTP user:", "# END SysApps SFTP user:",
+        )):
+            raise SshdConfigError(f"Nested SysApps sshd block: {label}")
     del lines[starts[0] : ends[0] + 1]
     return "".join(lines)
 
@@ -287,6 +294,12 @@ def _remove_managed_main_block(
 
 def _first_match_line(lines: list[str]) -> int:
     for idx, raw in enumerate(lines):
+        # Insert before the complete existing managed block, not between its
+        # BEGIN marker and its first Match directive.
+        if raw.strip().startswith((
+            "# BEGIN SysApps managed SSHD:", "# BEGIN SysApps SFTP user:",
+        )):
+            return idx
         try:
             fields = shlex.split(raw, comments=True, posix=True)
         except ValueError as exc:
@@ -486,15 +499,18 @@ def managed_config_matches(
             return False
 
     if backend == BACKEND_MAIN:
-        if dropin_path.exists():
+        if dropin_path.exists() or not has_managed_main:
             return False
-        expected_main = _render_managed_main(
-            cleaned_main,
-            identity,
-            managed_content,
-            legacy_markers,
-        )
-        return main_content == expected_main
+        begin, end = _markers(identity)
+        primary_cleaned = _remove_marker_pair(main_content, begin, end, identity)
+        if primary_cleaned == main_content or primary_cleaned != cleaned_main:
+            return False
+        # Other independent managed policies may precede this block. Compare
+        # the complete owned fragment instead of moving it to the front.
+        lines = main_content.splitlines(keepends=True)
+        start = next(idx for idx, raw in enumerate(lines) if raw.strip() == begin)
+        stop = next(idx for idx, raw in enumerate(lines) if raw.strip() == end)
+        return "".join(lines[start + 1 : stop]) == expected_content
 
     return False
 
@@ -533,17 +549,22 @@ def effective_sshd_values(
 
 
 def keyboard_interactive_enabled(values: dict[str, str]) -> bool:
-    found = False
-    enabled = False
+    """Read the effective keyboard-interactive flag, not its global legacy default.
+
+    OpenSSH versions exposing both keys (e.g. 7.6) apply a Match override to
+    kbdinteractiveauthentication; challengeresponseauthentication is the
+    global input to that flag. OR-ing them discards the effective override.
+    Use the legacy spelling only when the effective KbdInteractive key is absent.
+    """
     for key in _KEYBOARD_EFFECTIVE_KEYS:
         if key in values:
-            found = True
-            enabled = enabled or values[key].strip().lower() == "yes"
-    if not found:
-        raise SshdConfigError(
-            "sshd -T did not expose a keyboard-interactive/challenge-response setting."
-        )
-    return enabled
+            value = values[key].strip().lower()
+            if value not in {"yes", "no"}:
+                raise SshdConfigError(f"Invalid effective sshd {key}: {value!r}")
+            return value == "yes"
+    raise SshdConfigError(
+        "sshd -T did not expose a keyboard-interactive/challenge-response setting."
+    )
 
 
 def detect_keyboard_interactive_directive(
@@ -552,14 +573,15 @@ def detect_keyboard_interactive_directive(
     runner: Runner = _default_runner,
     probe_user: str = "root",
     probe_address: str = "127.0.0.1",
+    match_scope: bool = False,
 ) -> str:
-    """Return a directive spelling accepted by the current sshd parser.
+    """Return a directive accepted and effective in the requested parser scope.
 
-    This is capability detection, not a distro/version check. Each candidate is
-    tested in a temporary config that prepends the directive to a copy of the
-    live main config in the same directory. It intentionally does not depend on
-    Include support, so legacy parsers can be probed too. The live configuration
-    is never mutated.
+    Global and Match capabilities are distinct: older OpenSSH accepts
+    ChallengeResponseAuthentication globally but rejects it inside Match.
+    Test the requested scope on a temporary copy of the live configuration,
+    without requiring Include or changing the live config. Existing callers
+    retain the global probe unless they explicitly request match_scope=True.
     """
     if not paths.main.is_file():
         raise SshdConfigError(f"Main sshd config does not exist: {paths.main}")
@@ -573,15 +595,32 @@ def detect_keyboard_interactive_directive(
         )
         tmp = Path(tmp_name)
         try:
-            payload = (
-                f"{directive} no\n"
-                + _read_text(paths.main)
-            )
+            live_text = _read_text(paths.main)
+            if match_scope:
+                lines = live_text.splitlines(keepends=True)
+                index = _first_match_line(lines)
+                prefix = "".join(lines[:index])
+                if prefix and not prefix.endswith("\n"):
+                    prefix += "\n"
+                payload = (
+                    prefix
+                    + f"Match all\n    {directive} no\n"
+                    + "".join(lines[index:])
+                )
+            else:
+                payload = f"{directive} no\n" + live_text
             with os.fdopen(fd, "w", encoding="utf-8") as handle:
                 handle.write(payload)
                 handle.flush()
                 os.fsync(handle.fileno())
             os.chmod(tmp, 0o600)
+            syntax = runner(
+                [_sshd_binary(), "-t", "-f", str(tmp)],
+                check=False,
+                timeout=20,
+            )
+            if syntax.returncode != 0:
+                continue
             result = runner(
                 [
                     _sshd_binary(),
@@ -611,5 +650,6 @@ def detect_keyboard_interactive_directive(
 
     raise SshdConfigError(
         "Current sshd supports neither KbdInteractiveAuthentication "
-        "nor ChallengeResponseAuthentication in a validated probe."
+        "nor ChallengeResponseAuthentication with an effective disabled "
+        f"keyboard-interactive flag in the {'Match' if match_scope else 'global'} scope."
     )

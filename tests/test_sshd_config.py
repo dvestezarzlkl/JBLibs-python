@@ -8,6 +8,7 @@ from pathlib import Path
 from sshd_config import (
     BACKEND_DROPIN,
     BACKEND_MAIN,
+    SshdConfigError,
     SshdConfigPaths,
     apply_managed_config,
     detect_keyboard_interactive_directive,
@@ -93,6 +94,62 @@ class SharedSshdConfigTests(unittest.TestCase):
                 "BEGIN SysApps managed SSHD",
                 paths.main.read_text(encoding="utf-8"),
             )
+
+    def test_independent_legacy_managed_blocks_are_not_nested_or_removed_together(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            paths = self._paths(tmp)
+            old_sftp = (
+                "# BEGIN SysApps SFTP user: ftp\n"
+                "Match User ftp\n    PasswordAuthentication no\n"
+                "# END SysApps SFTP user: ftp\n"
+            )
+            paths.main.write_text("Port 22\n" + old_sftp, encoding="utf-8")
+            alice = "Match User alice\n    PasswordAuthentication no\n"
+            bob = "Match User bob\n    PubkeyAuthentication yes\n"
+            for user, content in (("alice", alice), ("bob", bob)):
+                apply_managed_config(
+                    "user-access:" + user, "00-" + user + ".conf", content,
+                    paths=paths, runner=self._ok_runner,
+                )
+            text = paths.main.read_text(encoding="utf-8")
+            self.assertIn(old_sftp, text)
+            self.assertLess(
+                text.index("# END SysApps managed SSHD: user-access:bob"),
+                text.index("# BEGIN SysApps managed SSHD: user-access:alice"),
+            )
+            for user, content in (("alice", alice), ("bob", bob)):
+                self.assertTrue(managed_config_matches(
+                    "user-access:" + user, "00-" + user + ".conf", content,
+                    paths=paths, runner=self._ok_runner,
+                ))
+            remove_managed_config(
+                "user-access:alice", "00-alice.conf", paths=paths,
+                runner=self._ok_runner,
+            )
+            remaining = paths.main.read_text(encoding="utf-8")
+            self.assertIn(old_sftp, remaining)
+            self.assertIn(bob, remaining)
+            self.assertNotIn("user-access:alice", remaining)
+
+    def test_nested_managed_marker_is_rejected_without_mutating_main(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            paths = self._paths(tmp)
+            original = (
+                "Port 22\n"
+                "# BEGIN SysApps managed SSHD: sftp:ftp\n"
+                "# BEGIN SysApps managed SSHD: user-access:alice\n"
+                "Match User alice\n    PasswordAuthentication no\n"
+                "# END SysApps managed SSHD: user-access:alice\n"
+                "Match User ftp\n    PasswordAuthentication no\n"
+                "# END SysApps managed SSHD: sftp:ftp\n"
+            )
+            paths.main.write_text(original, encoding="utf-8")
+            with self.assertRaisesRegex(SshdConfigError, "Nested SysApps"):
+                remove_managed_config(
+                    "sftp:ftp", "sftp-ftp.conf", paths=paths,
+                    runner=self._ok_runner,
+                )
+            self.assertEqual(paths.main.read_text(encoding="utf-8"), original)
 
     def test_backend_migrates_managed_main_block_to_dropin_when_include_becomes_active(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -312,20 +369,79 @@ class SharedSshdConfigTests(unittest.TestCase):
                 "ChallengeResponseAuthentication",
             )
 
-    def test_keyboard_interactive_enabled_is_conservative(self):
-        self.assertFalse(
-            keyboard_interactive_enabled(
-                {"kbdinteractiveauthentication": "no"}
+    def test_match_probe_uses_match_scope_and_effective_legacy_flag(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            paths = self._paths(tmp)
+            original = (
+                "Port 22\nChallengeResponseAuthentication yes\n"
+                "Match User external\n    PasswordAuthentication no\n"
             )
-        )
-        self.assertTrue(
-            keyboard_interactive_enabled(
-                {
-                    "kbdinteractiveauthentication": "no",
-                    "challengeresponseauthentication": "yes",
-                }
+            paths.main.write_text(original, encoding="utf-8")
+            probes = []
+
+            def runner(args, check=False, timeout=20):
+                cfg = Path(args[args.index("-f") + 1]).read_text(encoding="utf-8")
+                probes.append(cfg)
+                if "    ChallengeResponseAuthentication no" in cfg:
+                    return types.SimpleNamespace(
+                        returncode=255, stdout="",
+                        stderr="Directive not allowed within a Match block",
+                    )
+                self.assertIn("Match all\n    KbdInteractiveAuthentication no\n", cfg)
+                self.assertLess(cfg.index("Port 22"), cfg.index("Match all"))
+                self.assertLess(cfg.index("Match all"), cfg.index("Match User external"))
+                return types.SimpleNamespace(
+                    returncode=0,
+                    stdout="kbdinteractiveauthentication no\nchallengeresponseauthentication yes\n",
+                    stderr="",
+                )
+
+            self.assertEqual(
+                detect_keyboard_interactive_directive(
+                    paths=paths, runner=runner, probe_user="alice", match_scope=True,
+                ),
+                "KbdInteractiveAuthentication",
             )
-        )
+            self.assertEqual(len(probes), 2)
+            self.assertEqual(paths.main.read_text(encoding="utf-8"), original)
+
+    def test_match_probe_rejects_global_only_spelling(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            paths = self._paths(tmp)
+            original = "Port 22\nChallengeResponseAuthentication yes\n"
+            paths.main.write_text(original, encoding="utf-8")
+
+            def runner(args, check=False, timeout=20):
+                cfg = Path(args[args.index("-f") + 1]).read_text(encoding="utf-8")
+                if "Match all\n    " not in cfg:
+                    return types.SimpleNamespace(
+                        returncode=0, stdout="challengeresponseauthentication no\n", stderr="",
+                    )
+                return types.SimpleNamespace(
+                    returncode=255, stdout="", stderr="Directive not allowed within a Match block",
+                )
+
+            with self.assertRaisesRegex(SshdConfigError, "Match scope"):
+                detect_keyboard_interactive_directive(
+                    paths=paths, runner=runner, match_scope=True,
+                )
+            self.assertEqual(paths.main.read_text(encoding="utf-8"), original)
+            self.assertEqual(list(paths.main.parent.glob(".jb-sshd-cap-*")), [])
+
+    def test_keyboard_interactive_enabled_reads_effective_flag(self):
+        self.assertFalse(keyboard_interactive_enabled({"kbdinteractiveauthentication": "no"}))
+        self.assertFalse(keyboard_interactive_enabled({
+            "kbdinteractiveauthentication": "no",
+            "challengeresponseauthentication": "yes",
+        }))
+        self.assertTrue(keyboard_interactive_enabled({
+            "kbdinteractiveauthentication": "yes",
+            "challengeresponseauthentication": "no",
+        }))
+        self.assertTrue(keyboard_interactive_enabled({"challengeresponseauthentication": "yes"}))
+        self.assertFalse(keyboard_interactive_enabled({"challengeresponseauthentication": "no"}))
+        with self.assertRaises(SshdConfigError):
+            keyboard_interactive_enabled({"kbdinteractiveauthentication": "unknown"})
 
 
 if __name__ == "__main__":

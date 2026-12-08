@@ -13,6 +13,7 @@ on:
       - "tests/test_sftp_samba_credentials.py"
       - "tests/test_sftp_ssh_validation.py"
       - "tests/test_sshd_config.py"
+      - "tests/test_sshd_config_real_parser.py"
       - "tests/test_archive_backup.py"
       - ".github/workflows/test-sftp-rw-reconcile.yml"
   push:
@@ -29,6 +30,7 @@ on:
       - "tests/test_sftp_samba_credentials.py"
       - "tests/test_sftp_ssh_validation.py"
       - "tests/test_sshd_config.py"
+      - "tests/test_sshd_config_real_parser.py"
       - "tests/test_archive_backup.py"
       - ".github/workflows/test-sftp-rw-reconcile.yml"
 
@@ -57,4 +59,35 @@ jobs:
       - name: Run tests
         run: PYTHONPATH=/tmp/jblibs-test python -m unittest -v tests.test_archive_backup tests.test_sftp_rw_reconcile tests.test_sftp_template_mounts tests.test_sftp_user_groups tests.test_sftp_samba_credentials tests.test_sftp_ssh_validation tests.test_sshd_config
       - name: Verify version
-        run: python -c 'import re,pathlib; v=re.search(r"^__version__ = \"([^\"]+)\"", pathlib.Path("__init__.py").read_text(), re.M).group(1); assert v == "1.2.44"'
+        run: python -c 'import re,pathlib; v=re.search(r"^__version__ = \"([^\"]+)\"", pathlib.Path("__init__.py").read_text(), re.M).group(1); assert v == "1.2.45"'
+
+  real-sshd-parser:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - ubuntu: "18.04"
+            backend: main
+          - ubuntu: "24.04"
+            backend: dropin
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+      - name: Set up Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.10"
+      - name: Prepare isolated OpenSSH parser
+        run: |
+          docker run -d --name jblibs-sshd-test -v "$RUNNER_TEMP:$RUNNER_TEMP:ro" ubuntu:${{ matrix.ubuntu }} sleep infinity
+          docker exec jblibs-sshd-test sh -ec 'apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends openssh-server && mkdir -p /run/sshd'
+          docker exec jblibs-sshd-test dpkg-query -W openssh-server
+      - name: Verify actual parser and effective per-user flags
+        env:
+          JBLIBS_SSHD_CONTAINER: jblibs-sshd-test
+          JBLIBS_SSHD_EXPECT_BACKEND: ${{ matrix.backend }}
+        run: python -m unittest -v tests.test_sshd_config_real_parser
+      - name: Remove isolated container
+        if: always()
+        run: docker rm -f jblibs-sshd-test || true
