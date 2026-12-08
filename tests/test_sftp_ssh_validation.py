@@ -148,7 +148,7 @@ class SftpSshdBackendTests(unittest.TestCase):
             with (
                 patch.object(ssh, "SSHD_CONFIG", str(main)),
                 patch.object(ssh, "SSHD_DIR", str(dropin)),
-                patch.object(ssh, "validate_sshd_config", return_value=True),
+                patch.object(ssh.sshd_cfg, "validate_sshd_config", return_value=None),
                 patch.object(ssh.jhlp, "userExists", return_value=True),
                 patch.object(ssh, "_effective_sshd_values", return_value={"forcecommand": "none"}),
             ):
