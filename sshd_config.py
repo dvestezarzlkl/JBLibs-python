@@ -556,8 +556,10 @@ def detect_keyboard_interactive_directive(
     """Return a directive spelling accepted by the current sshd parser.
 
     This is capability detection, not a distro/version check. Each candidate is
-    tested in a temporary config that prepends the directive and Includes the
-    live main config. The test never mutates the live configuration.
+    tested in a temporary config that prepends the directive to a copy of the
+    live main config in the same directory. It intentionally does not depend on
+    Include support, so legacy parsers can be probed too. The live configuration
+    is never mutated.
     """
     if not paths.main.is_file():
         raise SshdConfigError(f"Main sshd config does not exist: {paths.main}")
@@ -573,7 +575,7 @@ def detect_keyboard_interactive_directive(
         try:
             payload = (
                 f"{directive} no\n"
-                f"Include {paths.main}\n"
+                + _read_text(paths.main)
             )
             with os.fdopen(fd, "w", encoding="utf-8") as handle:
                 handle.write(payload)
