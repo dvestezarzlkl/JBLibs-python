@@ -533,17 +533,22 @@ def effective_sshd_values(
 
 
 def keyboard_interactive_enabled(values: dict[str, str]) -> bool:
-    found = False
-    enabled = False
+    """Read the effective keyboard-interactive flag, not its global legacy default.
+
+    OpenSSH versions exposing both keys (e.g. 7.6) apply a Match override to
+    kbdinteractiveauthentication; challengeresponseauthentication is the
+    global input to that flag. OR-ing them discards the effective override.
+    Use the legacy spelling only when the effective KbdInteractive key is absent.
+    """
     for key in _KEYBOARD_EFFECTIVE_KEYS:
         if key in values:
-            found = True
-            enabled = enabled or values[key].strip().lower() == "yes"
-    if not found:
-        raise SshdConfigError(
-            "sshd -T did not expose a keyboard-interactive/challenge-response setting."
-        )
-    return enabled
+            value = values[key].strip().lower()
+            if value not in {"yes", "no"}:
+                raise SshdConfigError(f"Invalid effective sshd {key}: {value!r}")
+            return value == "yes"
+    raise SshdConfigError(
+        "sshd -T did not expose a keyboard-interactive/challenge-response setting."
+    )
 
 
 def detect_keyboard_interactive_directive(
@@ -552,14 +557,15 @@ def detect_keyboard_interactive_directive(
     runner: Runner = _default_runner,
     probe_user: str = "root",
     probe_address: str = "127.0.0.1",
+    match_scope: bool = False,
 ) -> str:
-    """Return a directive spelling accepted by the current sshd parser.
+    """Return a directive accepted and effective in the requested parser scope.
 
-    This is capability detection, not a distro/version check. Each candidate is
-    tested in a temporary config that prepends the directive to a copy of the
-    live main config in the same directory. It intentionally does not depend on
-    Include support, so legacy parsers can be probed too. The live configuration
-    is never mutated.
+    Global and Match capabilities are distinct: older OpenSSH accepts
+    ChallengeResponseAuthentication globally but rejects it inside Match.
+    Test the requested scope on a temporary copy of the live configuration,
+    without requiring Include or changing the live config. Existing callers
+    retain the global probe unless they explicitly request match_scope=True.
     """
     if not paths.main.is_file():
         raise SshdConfigError(f"Main sshd config does not exist: {paths.main}")
@@ -573,15 +579,32 @@ def detect_keyboard_interactive_directive(
         )
         tmp = Path(tmp_name)
         try:
-            payload = (
-                f"{directive} no\n"
-                + _read_text(paths.main)
-            )
+            live_text = _read_text(paths.main)
+            if match_scope:
+                lines = live_text.splitlines(keepends=True)
+                index = _first_match_line(lines)
+                prefix = "".join(lines[:index])
+                if prefix and not prefix.endswith("\n"):
+                    prefix += "\n"
+                payload = (
+                    prefix
+                    + f"Match all\n    {directive} no\n"
+                    + "".join(lines[index:])
+                )
+            else:
+                payload = f"{directive} no\n" + live_text
             with os.fdopen(fd, "w", encoding="utf-8") as handle:
                 handle.write(payload)
                 handle.flush()
                 os.fsync(handle.fileno())
             os.chmod(tmp, 0o600)
+            syntax = runner(
+                [_sshd_binary(), "-t", "-f", str(tmp)],
+                check=False,
+                timeout=20,
+            )
+            if syntax.returncode != 0:
+                continue
             result = runner(
                 [
                     _sshd_binary(),
@@ -611,5 +634,6 @@ def detect_keyboard_interactive_directive(
 
     raise SshdConfigError(
         "Current sshd supports neither KbdInteractiveAuthentication "
-        "nor ChallengeResponseAuthentication in a validated probe."
+        "nor ChallengeResponseAuthentication with an effective disabled "
+        f"keyboard-interactive flag in the {'Match' if match_scope else 'global'} scope."
     )

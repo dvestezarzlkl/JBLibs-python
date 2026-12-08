@@ -8,6 +8,7 @@ from pathlib import Path
 from sshd_config import (
     BACKEND_DROPIN,
     BACKEND_MAIN,
+    SshdConfigError,
     SshdConfigPaths,
     apply_managed_config,
     detect_keyboard_interactive_directive,
@@ -312,20 +313,79 @@ class SharedSshdConfigTests(unittest.TestCase):
                 "ChallengeResponseAuthentication",
             )
 
-    def test_keyboard_interactive_enabled_is_conservative(self):
-        self.assertFalse(
-            keyboard_interactive_enabled(
-                {"kbdinteractiveauthentication": "no"}
+    def test_match_probe_uses_match_scope_and_effective_legacy_flag(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            paths = self._paths(tmp)
+            original = (
+                "Port 22\nChallengeResponseAuthentication yes\n"
+                "Match User external\n    PasswordAuthentication no\n"
             )
-        )
-        self.assertTrue(
-            keyboard_interactive_enabled(
-                {
-                    "kbdinteractiveauthentication": "no",
-                    "challengeresponseauthentication": "yes",
-                }
+            paths.main.write_text(original, encoding="utf-8")
+            probes = []
+
+            def runner(args, check=False, timeout=20):
+                cfg = Path(args[args.index("-f") + 1]).read_text(encoding="utf-8")
+                probes.append(cfg)
+                if "    ChallengeResponseAuthentication no" in cfg:
+                    return types.SimpleNamespace(
+                        returncode=255, stdout="",
+                        stderr="Directive not allowed within a Match block",
+                    )
+                self.assertIn("Match all\n    KbdInteractiveAuthentication no\n", cfg)
+                self.assertLess(cfg.index("Port 22"), cfg.index("Match all"))
+                self.assertLess(cfg.index("Match all"), cfg.index("Match User external"))
+                return types.SimpleNamespace(
+                    returncode=0,
+                    stdout="kbdinteractiveauthentication no\nchallengeresponseauthentication yes\n",
+                    stderr="",
+                )
+
+            self.assertEqual(
+                detect_keyboard_interactive_directive(
+                    paths=paths, runner=runner, probe_user="alice", match_scope=True,
+                ),
+                "KbdInteractiveAuthentication",
             )
-        )
+            self.assertEqual(len(probes), 2)
+            self.assertEqual(paths.main.read_text(encoding="utf-8"), original)
+
+    def test_match_probe_rejects_global_only_spelling(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            paths = self._paths(tmp)
+            original = "Port 22\nChallengeResponseAuthentication yes\n"
+            paths.main.write_text(original, encoding="utf-8")
+
+            def runner(args, check=False, timeout=20):
+                cfg = Path(args[args.index("-f") + 1]).read_text(encoding="utf-8")
+                if "Match all\n    " not in cfg:
+                    return types.SimpleNamespace(
+                        returncode=0, stdout="challengeresponseauthentication no\n", stderr="",
+                    )
+                return types.SimpleNamespace(
+                    returncode=255, stdout="", stderr="Directive not allowed within a Match block",
+                )
+
+            with self.assertRaisesRegex(SshdConfigError, "Match scope"):
+                detect_keyboard_interactive_directive(
+                    paths=paths, runner=runner, match_scope=True,
+                )
+            self.assertEqual(paths.main.read_text(encoding="utf-8"), original)
+            self.assertEqual(list(paths.main.parent.glob(".jb-sshd-cap-*")), [])
+
+    def test_keyboard_interactive_enabled_reads_effective_flag(self):
+        self.assertFalse(keyboard_interactive_enabled({"kbdinteractiveauthentication": "no"}))
+        self.assertFalse(keyboard_interactive_enabled({
+            "kbdinteractiveauthentication": "no",
+            "challengeresponseauthentication": "yes",
+        }))
+        self.assertTrue(keyboard_interactive_enabled({
+            "kbdinteractiveauthentication": "yes",
+            "challengeresponseauthentication": "no",
+        }))
+        self.assertTrue(keyboard_interactive_enabled({"challengeresponseauthentication": "yes"}))
+        self.assertFalse(keyboard_interactive_enabled({"challengeresponseauthentication": "no"}))
+        with self.assertRaises(SshdConfigError):
+            keyboard_interactive_enabled({"kbdinteractiveauthentication": "unknown"})
 
 
 if __name__ == "__main__":
