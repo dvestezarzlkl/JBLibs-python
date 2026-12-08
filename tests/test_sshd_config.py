@@ -93,6 +93,64 @@ class SharedSshdConfigTests(unittest.TestCase):
                 paths.main.read_text(encoding="utf-8"),
             )
 
+    def test_backend_migrates_managed_main_block_to_dropin_when_include_becomes_active(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            paths = self._paths(tmp)
+            paths.main.write_text(
+                "Port 22\n"
+                "# BEGIN SysApps managed SSHD: user-access:alice\n"
+                "Match User alice\n"
+                "    PasswordAuthentication no\n"
+                "# END SysApps managed SSHD: user-access:alice\n",
+                encoding="utf-8",
+            )
+
+            first = apply_managed_config(
+                "user-access:alice",
+                "02-jb-user-alice.conf",
+                "Match User alice\n    PasswordAuthentication no\n",
+                paths=paths,
+                runner=self._ok_runner,
+            )
+            self.assertEqual(first.backend, BACKEND_MAIN)
+            self.assertIn(
+                "# BEGIN SysApps managed SSHD: user-access:alice",
+                paths.main.read_text(encoding="utf-8"),
+            )
+
+            paths.dropin_dir.mkdir()
+            main_without_managed = paths.main.read_text(encoding="utf-8")
+            begin = main_without_managed.index(
+                "# BEGIN SysApps managed SSHD: user-access:alice"
+            )
+            end_marker = "# END SysApps managed SSHD: user-access:alice"
+            end = main_without_managed.index(end_marker, begin) + len(end_marker)
+            main_without_managed = (
+                main_without_managed[:begin]
+                + main_without_managed[end:].lstrip("\n")
+            )
+            paths.main.write_text(
+                f"Include {paths.dropin_dir}/*.conf\n" + main_without_managed,
+                encoding="utf-8",
+            )
+
+            second = apply_managed_config(
+                "user-access:alice",
+                "02-jb-user-alice.conf",
+                "Match User alice\n    PasswordAuthentication no\n",
+                paths=paths,
+                runner=self._ok_runner,
+            )
+            self.assertEqual(second.backend, BACKEND_DROPIN)
+            rendered_main = paths.main.read_text(encoding="utf-8")
+            self.assertNotIn(
+                "# BEGIN SysApps managed SSHD: user-access:alice",
+                rendered_main,
+            )
+            self.assertTrue(
+                (paths.dropin_dir / "02-jb-user-alice.conf").is_file()
+            )
+
     def test_dropin_backend_writes_only_dropin_and_cleans_legacy_main_block(self):
         with tempfile.TemporaryDirectory() as tmp:
             paths = self._paths(tmp)
