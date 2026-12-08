@@ -13,6 +13,7 @@ from sshd_config import (
     detect_keyboard_interactive_directive,
     detect_sshd_config_backend,
     keyboard_interactive_enabled,
+    managed_config_matches,
     remove_managed_config,
     restore_mutation,
 )
@@ -192,6 +193,94 @@ class SharedSshdConfigTests(unittest.TestCase):
             self.assertFalse(dropin.exists())
             restore_mutation(mutation)
             self.assertTrue(dropin.exists())
+
+    def test_managed_config_matches_dropin_and_detects_stale_main_copy(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            paths = self._paths(tmp)
+            paths.dropin_dir.mkdir()
+            content = "Match User alice\n    PasswordAuthentication no\n"
+            paths.main.write_text(
+                f"Include {paths.dropin_dir}/*.conf\n",
+                encoding="utf-8",
+            )
+            apply_managed_config(
+                "user-access:alice",
+                "00-jb-user-alice.conf",
+                content,
+                paths=paths,
+                runner=self._ok_runner,
+            )
+            self.assertTrue(
+                managed_config_matches(
+                    "user-access:alice",
+                    "00-jb-user-alice.conf",
+                    content,
+                    paths=paths,
+                    runner=self._ok_runner,
+                )
+            )
+            paths.main.write_text(
+                paths.main.read_text(encoding="utf-8")
+                + "# BEGIN SysApps managed SSHD: user-access:alice\n"
+                + content
+                + "# END SysApps managed SSHD: user-access:alice\n",
+                encoding="utf-8",
+            )
+            self.assertFalse(
+                managed_config_matches(
+                    "user-access:alice",
+                    "00-jb-user-alice.conf",
+                    content,
+                    paths=paths,
+                    runner=self._ok_runner,
+                )
+            )
+
+    def test_managed_config_matches_main_backend_and_absent_state(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            paths = self._paths(tmp)
+            paths.main.write_text("Port 22\n", encoding="utf-8")
+            content = "Match User alice\n    PubkeyAuthentication yes\n"
+            apply_managed_config(
+                "user-access:alice",
+                "00-jb-user-alice.conf",
+                content,
+                paths=paths,
+                runner=self._ok_runner,
+            )
+            self.assertTrue(
+                managed_config_matches(
+                    "user-access:alice",
+                    "00-jb-user-alice.conf",
+                    content,
+                    paths=paths,
+                    runner=self._ok_runner,
+                )
+            )
+            self.assertFalse(
+                managed_config_matches(
+                    "user-access:alice",
+                    "00-jb-user-alice.conf",
+                    None,
+                    paths=paths,
+                    runner=self._ok_runner,
+                )
+            )
+            remove_managed_config(
+                "user-access:alice",
+                "00-jb-user-alice.conf",
+                paths=paths,
+                runner=self._ok_runner,
+            )
+            self.assertTrue(
+                managed_config_matches(
+                    "user-access:alice",
+                    "00-jb-user-alice.conf",
+                    None,
+                    paths=paths,
+                    runner=self._ok_runner,
+                )
+            )
 
     def test_keyboard_interactive_probe_falls_back_to_challenge_response(self):
         with tempfile.TemporaryDirectory() as tmp:
