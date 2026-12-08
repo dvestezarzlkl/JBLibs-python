@@ -49,18 +49,6 @@
       "old": "Read-only SSH security audit follows PAM `@include`, `auth include` and `auth substack` chains from `/etc/pam.d/sshd`. Google Authenticator found as `auth required` or `auth requisite` is reported separately as globally required SSH TOTP, so legacy deployments that keep `pam_google_authenticator.so` in `common-auth` are not mistaken for PAMOFF.\n",
       "new": "Read-only SSH security audit follows PAM `@include`, `auth include` and `auth substack` chains from `/etc/pam.d/sshd`. Google Authenticator found as `auth required` or `auth requisite` is reported separately as globally required SSH TOTP, so legacy deployments that keep `pam_google_authenticator.so` in `common-auth` are not mistaken for PAMOFF. Effective SSH state also exposes `UsePAM`, so consumers can only treat PAM TOTP as enforced when PAM is actually active in sshd.\n",
       "expected": 1
-    },
-    {
-      "path": ".github/workflows/test-fs-utils.yml",
-      "old": "          assert version == \"1.2.47\"\n",
-      "new": "          assert version == \"1.2.48\"\n",
-      "expected": 1
-    },
-    {
-      "path": ".github/workflows/test-sftp-rw-reconcile.yml",
-      "old": "assert v == \"1.2.47\"",
-      "new": "assert v == \"1.2.48\"",
-      "expected": 1
     }
   ]
 }
