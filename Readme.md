@@ -2,7 +2,11 @@
 
 Soubor pomocných knihoven pro python, changelog viz git změny
 
-v1.2.46
+v1.2.47
+
+## SSH TOTP/PAM audit
+
+Read-only SSH security audit follows PAM `@include`, `auth include` and `auth substack` chains from `/etc/pam.d/sshd`. Google Authenticator found as `auth required` or `auth requisite` is reported separately as globally required SSH TOTP, so legacy deployments that keep `pam_google_authenticator.so` in `common-auth` are not mistaken for PAMOFF.
 
 ## SFTP / Samba remount recovery
 

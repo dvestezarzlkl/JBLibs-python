@@ -109,6 +109,24 @@ class SshSecurityAuditTests(unittest.TestCase):
             "sshd", "-T", "-C", "user=root,host=localhost,addr=10.8.0.5"
         ])
 
+    def test_pam_google_authenticator_follows_include_chain_and_marks_required(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            pam_dir = Path(tmp)
+            sshd = pam_dir / "sshd"
+            common = pam_dir / "common-auth"
+            sshd.write_text("@include common-auth\n", encoding="utf-8")
+            common.write_text(
+                "auth [success=1 default=ignore] pam_unix.so nullok\n"
+                "auth required pam_google_authenticator.so\n",
+                encoding="utf-8",
+            )
+
+            enabled, required = sec._pam_sshd_google_state(sshd)
+
+            self.assertTrue(enabled)
+            self.assertTrue(required)
+            self.assertTrue(sec._pam_sshd_google_enabled(sshd))
+
     def test_totp_secret_reports_permissions_without_reading_secret(self):
         with tempfile.TemporaryDirectory() as tmp:
             secret = Path(tmp) / ".google_authenticator"
@@ -119,12 +137,13 @@ class SshSecurityAuditTests(unittest.TestCase):
             with (
                 patch.object(sec, "_package_installed", return_value=True),
                 patch.object(sec, "_google_pam_module_installed", return_value=True),
-                patch.object(sec, "_pam_sshd_google_enabled", return_value=True),
+                patch.object(sec, "_pam_sshd_google_state", return_value=(True, True)),
                 patch.object(sec.pwd, "getpwnam", return_value=entry),
             ):
                 state = sec.totp_state("alice")
             self.assertTrue(state.user_secret_present)
             self.assertTrue(state.user_secret_safe)
+            self.assertTrue(state.pam_sshd_required)
 
     def test_inspect_admin_accounts_is_read_only_summary(self):
         root = SimpleNamespace(pw_name="root", pw_uid=0, pw_gid=0)
