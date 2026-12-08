@@ -1,0 +1,114 @@
+{
+  "version": 1,
+  "commit_message": "Recognize oldest SFTP markers and repair enclosed SSH policy on Apply",
+  "replacements": [
+    {
+      "path": "sshd_config.py",
+      "old": "_VALID_DROPIN = re.compile(r\"^[A-Za-z0-9._-]+\\.conf$\")\n_KEYBOARD_DIRECTIVES",
+      "new": "_VALID_DROPIN = re.compile(r\"^[A-Za-z0-9._-]+\\.conf$\")\n_LEGACY_SFTP_MARKER_STEMS = (\"SysApps SFTP user: \", \"SYS_APPS SFTP \")\n_MANAGED_MARKER_STEMS = (\"SysApps managed SSHD: \", *_LEGACY_SFTP_MARKER_STEMS)\n_KEYBOARD_DIRECTIVES",
+      "expected": 1
+    },
+    {
+      "path": "sshd_config.py",
+      "old": "def _remove_marker_pair(content: str, begin: str, end: str, label: str) -> str:",
+      "new": "def legacy_sftp_markers(user: str) -> tuple[tuple[str, str], ...]:\n    \"\"\"All supported historical SFTP main-config marker pairs for one user.\"\"\"\n    name = _safe_policy_id(user)\n    return tuple(\n        (f\"# BEGIN {stem}{name}\", f\"# END {stem}{name}\")\n        for stem in _LEGACY_SFTP_MARKER_STEMS\n    )\n\n\ndef _managed_marker(raw: str) -> tuple[str, str] | None:\n    line = raw.strip()\n    for kind in (\"BEGIN\", \"END\"):\n        prefix = f\"# {kind} \"\n        if line.startswith(prefix):\n            identity = line[len(prefix):]\n            if identity.startswith(_MANAGED_MARKER_STEMS):\n                return kind, identity\n    return None\n\n\ndef _managed_marker_depths(content: str) -> dict[str, int]:\n    \"\"\"Validate marker pairing, allowing existing nesting for leaf repair.\"\"\"\n    stack: list[str] = []\n    depths: dict[str, int] = {}\n    for raw in content.splitlines():\n        marker = _managed_marker(raw)\n        if marker is None:\n            continue\n        kind, identity = marker\n        if kind == \"BEGIN\":\n            if identity in depths:\n                raise SshdConfigError(f\"Duplicate SysApps sshd block: {identity}\")\n            depths[identity] = len(stack)\n            stack.append(identity)\n        elif not stack or stack[-1] != identity:\n            raise SshdConfigError(f\"Mismatched SysApps sshd block: {identity}\")\n        else:\n            stack.pop()\n    if stack:\n        raise SshdConfigError(f\"Unclosed SysApps sshd block: {stack[-1]}\")\n    return depths\n\n\ndef _remove_marker_pair(content: str, begin: str, end: str, label: str) -> str:",
+      "expected": 1
+    },
+    {
+      "path": "sshd_config.py",
+      "old": "        if raw.strip().startswith((\n            \"# BEGIN SysApps managed SSHD:\", \"# END SysApps managed SSHD:\",\n            \"# BEGIN SysApps SFTP user:\", \"# END SysApps SFTP user:\",\n        )):\n            raise SshdConfigError(f\"Nested SysApps sshd block: {label}\")",
+      "new": "        if _managed_marker(raw) is not None:\n            raise SshdConfigError(\n                f\"Nested SysApps sshd block: {label}. \"\n                \"Apply the enclosed policy first to separate the blocks.\"\n            )",
+      "expected": 1
+    },
+    {
+      "path": "sshd_config.py",
+      "old": "    begin, end = _markers(policy_id)\n    cleaned = _remove_marker_pair(content, begin, end, policy_id)",
+      "new": "    _managed_marker_depths(content)\n    begin, end = _markers(policy_id)\n    cleaned = _remove_marker_pair(content, begin, end, policy_id)",
+      "expected": 1
+    },
+    {
+      "path": "sshd_config.py",
+      "old": "        if raw.strip().startswith((\n            \"# BEGIN SysApps managed SSHD:\", \"# BEGIN SysApps SFTP user:\",\n        )):\n            return idx",
+      "new": "        marker = _managed_marker(raw)\n        if marker is not None and marker[0] == \"BEGIN\":\n            return idx",
+      "expected": 1
+    },
+    {
+      "path": "sshd_config.py",
+      "old": "        # Other independent managed policies may precede this block. Compare\n        # the complete owned fragment instead of moving it to the front.\n        lines = main_content.splitlines(keepends=True)",
+      "new": "        # A previously inserted leaf inside another managed block is pending\n        # even if its payload matches. Explicit Apply removes only that leaf\n        # and inserts it before the complete outer block.\n        if _managed_marker_depths(main_content).get(begin[len(\"# BEGIN \"):], 0):\n            return False\n        # Other independent managed policies may precede this block. Compare\n        # the complete owned fragment instead of moving it to the front.\n        lines = main_content.splitlines(keepends=True)",
+      "expected": 1
+    },
+    {
+      "path": "sftp/ssh.py",
+      "old": "def _managed_markers(user: str) -> tuple[str, str]:\n    return (\n        f\"# BEGIN SysApps SFTP user: {user}\",\n        f\"# END SysApps SFTP user: {user}\",\n    )\n\n\n",
+      "new": "",
+      "expected": 1
+    },
+    {
+      "path": "sftp/ssh.py",
+      "old": "            legacy_markers=(_managed_markers(user),),",
+      "new": "            legacy_markers=sshd_cfg.legacy_sftp_markers(user),",
+      "expected": 2
+    },
+    {
+      "path": "tests/test_sshd_config.py",
+      "old": "    keyboard_interactive_enabled,\n    managed_config_matches,",
+      "new": "    keyboard_interactive_enabled,\n    legacy_sftp_markers,\n    managed_config_matches,",
+      "expected": 1
+    },
+    {
+      "path": "tests/test_sshd_config.py",
+      "old": "    def test_backend_migrates_managed_main_block_to_dropin_when_include_becomes_active(self):",
+      "new": "    def test_old_sftp_marker_nested_leaf_is_pending_and_explicit_apply_repairs_it(self):\n        for begin, end in legacy_sftp_markers(\"ftp\"):\n            with self.subTest(begin=begin), tempfile.TemporaryDirectory() as tmp:\n                paths = self._paths(tmp)\n                content = \"Match User alice\\n    PasswordAuthentication no\\nMatch all\\n\"\n                child = (\n                    \"# BEGIN SysApps managed SSHD: user-access:alice\\n\"\n                    + content\n                    + \"# END SysApps managed SSHD: user-access:alice\\n\"\n                )\n                sftp = \"Match User ftp\\n    ForceCommand internal-sftp\\n\"\n                original = \"Port 22\\n\" + begin + \"\\n\" + child + sftp + end + \"\\n\"\n                paths.main.write_text(original, encoding=\"utf-8\")\n                self.assertFalse(managed_config_matches(\n                    \"user-access:alice\", \"00-alice.conf\", content,\n                    paths=paths, runner=self._ok_runner,\n                ))\n                self.assertEqual(paths.main.read_text(encoding=\"utf-8\"), original)\n\n                with self.assertRaisesRegex(SshdConfigError, \"Nested SysApps\"):\n                    remove_managed_config(\n                        \"sftp:ftp\", \"sftp-ftp.conf\", paths=paths, runner=self._ok_runner,\n                        legacy_markers=legacy_sftp_markers(\"ftp\"),\n                    )\n                self.assertEqual(paths.main.read_text(encoding=\"utf-8\"), original)\n\n                mutation = apply_managed_config(\n                    \"user-access:alice\", \"00-alice.conf\", content,\n                    paths=paths, runner=self._ok_runner,\n                )\n                repaired = paths.main.read_text(encoding=\"utf-8\")\n                self.assertIn(child, repaired)\n                self.assertIn(begin + \"\\n\" + sftp + end + \"\\n\", repaired)\n                self.assertLess(repaired.index(child), repaired.index(begin))\n                self.assertTrue(managed_config_matches(\n                    \"user-access:alice\", \"00-alice.conf\", content,\n                    paths=paths, runner=self._ok_runner,\n                ))\n                restore_mutation(mutation)\n                self.assertEqual(paths.main.read_text(encoding=\"utf-8\"), original)\n                apply_managed_config(\n                    \"user-access:alice\", \"00-alice.conf\", content,\n                    paths=paths, runner=self._ok_runner,\n                )\n                apply_managed_config(\n                    \"sftp:ftp\", \"sftp-ftp.conf\", sftp,\n                    paths=paths, runner=self._ok_runner,\n                    legacy_markers=legacy_sftp_markers(\"ftp\"),\n                )\n                migrated = paths.main.read_text(encoding=\"utf-8\")\n                self.assertNotIn(begin, migrated)\n                self.assertNotIn(end, migrated)\n                self.assertEqual(migrated.count(\"Match User ftp\\n\"), 1)\n                self.assertIn(child, migrated)\n\n    def test_old_sftp_marker_insertion_does_not_nest_new_policy(self):\n        with tempfile.TemporaryDirectory() as tmp:\n            paths = self._paths(tmp)\n            old_sftp = (\n                \"# BEGIN SYS_APPS SFTP ftp\\n\"\n                \"Match User ftp\\n    ForceCommand internal-sftp\\n\"\n                \"# END SYS_APPS SFTP ftp\\n\"\n            )\n            paths.main.write_text(\"Port 22\\n\" + old_sftp, encoding=\"utf-8\")\n            apply_managed_config(\n                \"user-access:alice\", \"00-alice.conf\",\n                \"Match User alice\\n    PasswordAuthentication no\\n\",\n                paths=paths, runner=self._ok_runner,\n            )\n            rendered = paths.main.read_text(encoding=\"utf-8\")\n            self.assertIn(old_sftp, rendered)\n            self.assertLess(rendered.index(\"# END SysApps managed SSHD: user-access:alice\"),\n                            rendered.index(\"# BEGIN SYS_APPS SFTP ftp\"))\n\n    def test_crossed_legacy_markers_fail_closed(self):\n        with tempfile.TemporaryDirectory() as tmp:\n            paths = self._paths(tmp)\n            original = (\n                \"Port 22\\n# BEGIN SYS_APPS SFTP ftp\\n\"\n                \"# BEGIN SysApps managed SSHD: user-access:alice\\n\"\n                \"Match User alice\\n    PasswordAuthentication no\\n\"\n                \"# END SYS_APPS SFTP ftp\\n\"\n                \"# END SysApps managed SSHD: user-access:alice\\n\"\n            )\n            paths.main.write_text(original, encoding=\"utf-8\")\n            with self.assertRaisesRegex(SshdConfigError, \"Mismatched SysApps\"):\n                apply_managed_config(\n                    \"user-access:alice\", \"00-alice.conf\",\n                    \"Match User alice\\n    PasswordAuthentication no\\n\",\n                    paths=paths, runner=self._ok_runner,\n                )\n            self.assertEqual(paths.main.read_text(encoding=\"utf-8\"), original)\n\n    def test_backend_migrates_managed_main_block_to_dropin_when_include_becomes_active(self):",
+      "expected": 1
+    },
+    {
+      "path": "tests/test_sftp_ssh_validation.py",
+      "old": "    def test_include_after_match_is_not_treated_as_global_dropin_support(self):",
+      "new": "    def test_old_sftp_marker_is_replaced_not_duplicated_on_apply(self):\n        for modular in (False, True):\n            with self.subTest(modular=modular), tempfile.TemporaryDirectory() as tmp:\n                main, dropin = self._paths(tmp)\n                old_sftp = (\n                    \"# BEGIN SYS_APPS SFTP alice\\n\"\n                    \"Match User alice\\n    ForceCommand internal-sftp\\n\"\n                    \"# END SYS_APPS SFTP alice\\n\"\n                )\n                unrelated = (\n                    \"# BEGIN SysApps managed SSHD: user-access:bob\\n\"\n                    \"Match User bob\\n    PasswordAuthentication no\\n\"\n                    \"# END SysApps managed SSHD: user-access:bob\\n\"\n                )\n                main.write_text(\n                    (f\"Include {dropin}/*.conf\\n\" if modular else \"\")\n                    + \"Subsystem sftp internal-sftp\\n\" + old_sftp + unrelated,\n                    encoding=\"utf-8\",\n                )\n                patches = self._patch_runtime(main, dropin)\n                with patches[0], patches[1], patches[2], patches[3], patches[4], patches[5]:\n                    path = getattr(ssh, \"__write_sshd_config\")(\n                        \"alice\", \"/home_sftp_users/alice/__sftp__\"\n                    )\n                self.assertEqual(path, str(dropin / \"sftp-alice.conf\" if modular else main))\n                text = main.read_text(encoding=\"utf-8\")\n                self.assertNotIn(\"SYS_APPS SFTP alice\", text)\n                self.assertIn(unrelated, text)\n                managed = (dropin / \"sftp-alice.conf\").read_text(encoding=\"utf-8\") if modular else text\n                self.assertEqual(managed.count(\"Match User alice\"), 1)\n                self.assertIn(\"AuthenticationMethods publickey\", managed)\n\n    def test_include_after_match_is_not_treated_as_global_dropin_support(self):",
+      "expected": 1
+    },
+    {
+      "path": "tests/test_sftp_ssh_validation.py",
+      "old": "                \"# BEGIN SysApps SFTP user: alice\\n\"\n                \"Match User alice\\n\"\n                \"    ForceCommand internal-sftp\\n\"\n                \"# END SysApps SFTP user: alice\\n\"\n                \"Match User external\\n\"",
+      "new": "                \"# BEGIN SysApps SFTP user: alice\\n\"\n                \"Match User alice\\n\"\n                \"    ForceCommand internal-sftp\\n\"\n                \"# END SysApps SFTP user: alice\\n\"\n                \"# BEGIN SYS_APPS SFTP alice\\n\"\n                \"Match User alice\\n\"\n                \"    ForceCommand internal-sftp\\n\"\n                \"# END SYS_APPS SFTP alice\\n\"\n                \"Match User external\\n\"",
+      "expected": 1
+    },
+    {
+      "path": "tests/test_sftp_ssh_validation.py",
+      "old": "            self.assertNotIn(\"BEGIN SysApps SFTP user: alice\", rendered)\n            self.assertIn(\"Match User external\", rendered)",
+      "new": "            self.assertNotIn(\"BEGIN SysApps SFTP user: alice\", rendered)\n            self.assertNotIn(\"SYS_APPS SFTP alice\", rendered)\n            self.assertIn(\"Match User external\", rendered)",
+      "expected": 1
+    },
+    {
+      "path": "__init__.py",
+      "old": "__version__ = \"1.2.45\"\n\n",
+      "new": "__version__ = \"1.2.46\"\n\n# 1.2.46: recognize oldest SYS_APPS SFTP markers, repair enclosed leaf on explicit Apply, fail closed on malformed/nested deletion\n",
+      "expected": 1
+    },
+    {
+      "path": "Readme.md",
+      "old": "v1.2.45",
+      "new": "v1.2.46",
+      "expected": 1
+    },
+    {
+      "path": "Readme.md",
+      "old": "## ssh_security\n\nRead-only audit umí",
+      "new": "Starší SFTP bloky ve formátech `# BEGIN/END SYS_APPS SFTP <user>` a `# BEGIN/END SysApps SFTP user: <user>` jsou rozpoznávány společnou vrstvou. Vnořený aktuální SSH blok je hlášen jako pending; jeho explicitní Apply ho oddělí od vnějšího SFTP bloku. Teprve poté lze SFTP Apply převést starý blok na aktuální formát nebo drop-in. Odstranění vnějšího bloku s vnořenou politikou, křížené, duplicitní a neuzavřené značky jsou odmítnuty. Update sám živý sshd_config nemění.\n\n## ssh_security\n\nRead-only audit umí",
+      "expected": 1
+    },
+    {
+      "path": "AGENTS.md",
+      "old": "- Legacy SSHD managed blocks must remain independent (never nested). Reject nested removal rather than deleting another policy. Test actual OpenSSH parsers with isolated Ubuntu 18.04/24.04 CI fixtures when changing capability detection or managed Match placement.",
+      "new": "- Legacy SSHD managed blocks must remain independent (never nested). Recognize all three exact supported marker families: generic SysApps managed SSHD, historical SysApps SFTP user, and oldest SYS_APPS SFTP. The shared legacy_sftp_markers helper supplies the SFTP aliases for migration/removal. Existing enclosed leaf is pending until explicit Apply separates it; reject removal of an outer block with any nested policy and reject malformed/crossed/duplicate marker pairs. Never change live configuration during Update or status. Test actual OpenSSH parsers with isolated Ubuntu 18.04/24.04 CI fixtures when changing capability detection or managed Match placement.",
+      "expected": 1
+    },
+    {
+      "path": "sftp/AGENTS.md",
+      "old": "- Keep SSH and SFTP helper changes small and composable so the menu layer can stay thin.",
+      "new": "- SFTP Apply/Remove delegates both historical marker formats to shared `sshd_config.legacy_sftp_markers(user)`; never create a second parser or delete an outer block with an enclosed SSH policy. Repair the enclosed policy by explicit Apply first.\n- Keep SSH and SFTP helper changes small and composable so the menu layer can stay thin.",
+      "expected": 1
+    }
+  ]
+}
