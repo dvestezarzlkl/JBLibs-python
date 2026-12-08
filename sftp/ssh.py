@@ -43,13 +43,6 @@ def _safe_user(user: str) -> bool:
     return isinstance(user, str) and bool(_SAFE_USER_RE.fullmatch(user))
 
 
-def _managed_markers(user: str) -> tuple[str, str]:
-    return (
-        f"# BEGIN SysApps SFTP user: {user}",
-        f"# END SysApps SFTP user: {user}",
-    )
-
-
 def _shared_paths() -> sshd_cfg.SshdConfigPaths:
     return sshd_cfg.SshdConfigPaths(
         main=Path(SSHD_CONFIG),
@@ -175,7 +168,7 @@ def __write_sshd_config(user, jail)-> str|None:
             f"sftp-{user}.conf",
             content,
             paths=_shared_paths(),
-            legacy_markers=(_managed_markers(user),),
+            legacy_markers=sshd_cfg.legacy_sftp_markers(user),
         )
         if not validate_sftp_effective(user, jail, auth_key):
             raise RuntimeError(
@@ -212,7 +205,7 @@ def remove_sshd_config(user:str)-> bool:
             f"sftp:{user}",
             f"sftp-{user}.conf",
             paths=_shared_paths(),
-            legacy_markers=(_managed_markers(user),),
+            legacy_markers=sshd_cfg.legacy_sftp_markers(user),
         )
         if jhlp.userExists(user) and _effective_sshd_values(user) is None:
             raise RuntimeError(

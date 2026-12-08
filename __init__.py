@@ -1,5 +1,6 @@
-__version__ = "1.2.45"
+__version__ = "1.2.46"
 
+# 1.2.46: recognize oldest SYS_APPS SFTP markers, repair enclosed leaf on explicit Apply, fail closed on malformed/nested deletion
 # 1.2.45: scope-aware keyboard-interactive capability probe, effective legacy flag precedence and independent legacy marker blocks
 # 1.2.44: shared capability-driven sshd managed-config backend (active drop-ins or marked main-config fallback), effective probes and legacy migration
 # 1.2.43: Samba config validation plus one-shot full smbd restart recovery when managed CIFS remount still fails after reload/close-share

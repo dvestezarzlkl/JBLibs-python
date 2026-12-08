@@ -14,6 +14,7 @@ from sshd_config import (
     detect_keyboard_interactive_directive,
     detect_sshd_config_backend,
     keyboard_interactive_enabled,
+    legacy_sftp_markers,
     managed_config_matches,
     remove_managed_config,
     restore_mutation,
@@ -148,6 +149,99 @@ class SharedSshdConfigTests(unittest.TestCase):
                 remove_managed_config(
                     "sftp:ftp", "sftp-ftp.conf", paths=paths,
                     runner=self._ok_runner,
+                )
+            self.assertEqual(paths.main.read_text(encoding="utf-8"), original)
+
+    def test_old_sftp_marker_nested_leaf_is_pending_and_explicit_apply_repairs_it(self):
+        for begin, end in legacy_sftp_markers("ftp"):
+            with self.subTest(begin=begin), tempfile.TemporaryDirectory() as tmp:
+                paths = self._paths(tmp)
+                content = "Match User alice\n    PasswordAuthentication no\nMatch all\n"
+                child = (
+                    "# BEGIN SysApps managed SSHD: user-access:alice\n"
+                    + content
+                    + "# END SysApps managed SSHD: user-access:alice\n"
+                )
+                sftp = "Match User ftp\n    ForceCommand internal-sftp\n"
+                original = "Port 22\n" + begin + "\n" + child + sftp + end + "\n"
+                paths.main.write_text(original, encoding="utf-8")
+                self.assertFalse(managed_config_matches(
+                    "user-access:alice", "00-alice.conf", content,
+                    paths=paths, runner=self._ok_runner,
+                ))
+                self.assertEqual(paths.main.read_text(encoding="utf-8"), original)
+
+                with self.assertRaisesRegex(SshdConfigError, "Nested SysApps"):
+                    remove_managed_config(
+                        "sftp:ftp", "sftp-ftp.conf", paths=paths, runner=self._ok_runner,
+                        legacy_markers=legacy_sftp_markers("ftp"),
+                    )
+                self.assertEqual(paths.main.read_text(encoding="utf-8"), original)
+
+                mutation = apply_managed_config(
+                    "user-access:alice", "00-alice.conf", content,
+                    paths=paths, runner=self._ok_runner,
+                )
+                repaired = paths.main.read_text(encoding="utf-8")
+                self.assertIn(child, repaired)
+                self.assertIn(begin + "\n" + sftp + end + "\n", repaired)
+                self.assertLess(repaired.index(child), repaired.index(begin))
+                self.assertTrue(managed_config_matches(
+                    "user-access:alice", "00-alice.conf", content,
+                    paths=paths, runner=self._ok_runner,
+                ))
+                restore_mutation(mutation)
+                self.assertEqual(paths.main.read_text(encoding="utf-8"), original)
+                apply_managed_config(
+                    "user-access:alice", "00-alice.conf", content,
+                    paths=paths, runner=self._ok_runner,
+                )
+                apply_managed_config(
+                    "sftp:ftp", "sftp-ftp.conf", sftp,
+                    paths=paths, runner=self._ok_runner,
+                    legacy_markers=legacy_sftp_markers("ftp"),
+                )
+                migrated = paths.main.read_text(encoding="utf-8")
+                self.assertNotIn(begin, migrated)
+                self.assertNotIn(end, migrated)
+                self.assertEqual(migrated.count("Match User ftp\n"), 1)
+                self.assertIn(child, migrated)
+
+    def test_old_sftp_marker_insertion_does_not_nest_new_policy(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            paths = self._paths(tmp)
+            old_sftp = (
+                "# BEGIN SYS_APPS SFTP ftp\n"
+                "Match User ftp\n    ForceCommand internal-sftp\n"
+                "# END SYS_APPS SFTP ftp\n"
+            )
+            paths.main.write_text("Port 22\n" + old_sftp, encoding="utf-8")
+            apply_managed_config(
+                "user-access:alice", "00-alice.conf",
+                "Match User alice\n    PasswordAuthentication no\n",
+                paths=paths, runner=self._ok_runner,
+            )
+            rendered = paths.main.read_text(encoding="utf-8")
+            self.assertIn(old_sftp, rendered)
+            self.assertLess(rendered.index("# END SysApps managed SSHD: user-access:alice"),
+                            rendered.index("# BEGIN SYS_APPS SFTP ftp"))
+
+    def test_crossed_legacy_markers_fail_closed(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            paths = self._paths(tmp)
+            original = (
+                "Port 22\n# BEGIN SYS_APPS SFTP ftp\n"
+                "# BEGIN SysApps managed SSHD: user-access:alice\n"
+                "Match User alice\n    PasswordAuthentication no\n"
+                "# END SYS_APPS SFTP ftp\n"
+                "# END SysApps managed SSHD: user-access:alice\n"
+            )
+            paths.main.write_text(original, encoding="utf-8")
+            with self.assertRaisesRegex(SshdConfigError, "Mismatched SysApps"):
+                apply_managed_config(
+                    "user-access:alice", "00-alice.conf",
+                    "Match User alice\n    PasswordAuthentication no\n",
+                    paths=paths, runner=self._ok_runner,
                 )
             self.assertEqual(paths.main.read_text(encoding="utf-8"), original)
 

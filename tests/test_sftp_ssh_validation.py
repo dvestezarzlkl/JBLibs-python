@@ -73,6 +73,38 @@ class SftpSshdBackendTests(unittest.TestCase):
             self.assertIn("# BEGIN SysApps managed SSHD: sftp:alice", rendered)
             self.assertIn("ForceCommand internal-sftp", rendered)
 
+    def test_old_sftp_marker_is_replaced_not_duplicated_on_apply(self):
+        for modular in (False, True):
+            with self.subTest(modular=modular), tempfile.TemporaryDirectory() as tmp:
+                main, dropin = self._paths(tmp)
+                old_sftp = (
+                    "# BEGIN SYS_APPS SFTP alice\n"
+                    "Match User alice\n    ForceCommand internal-sftp\n"
+                    "# END SYS_APPS SFTP alice\n"
+                )
+                unrelated = (
+                    "# BEGIN SysApps managed SSHD: user-access:bob\n"
+                    "Match User bob\n    PasswordAuthentication no\n"
+                    "# END SysApps managed SSHD: user-access:bob\n"
+                )
+                main.write_text(
+                    (f"Include {dropin}/*.conf\n" if modular else "")
+                    + "Subsystem sftp internal-sftp\n" + old_sftp + unrelated,
+                    encoding="utf-8",
+                )
+                patches = self._patch_runtime(main, dropin)
+                with patches[0], patches[1], patches[2], patches[3], patches[4], patches[5]:
+                    path = getattr(ssh, "__write_sshd_config")(
+                        "alice", "/home_sftp_users/alice/__sftp__"
+                    )
+                self.assertEqual(path, str(dropin / "sftp-alice.conf" if modular else main))
+                text = main.read_text(encoding="utf-8")
+                self.assertNotIn("SYS_APPS SFTP alice", text)
+                self.assertIn(unrelated, text)
+                managed = (dropin / "sftp-alice.conf").read_text(encoding="utf-8") if modular else text
+                self.assertEqual(managed.count("Match User alice"), 1)
+                self.assertIn("AuthenticationMethods publickey", managed)
+
     def test_include_after_match_is_not_treated_as_global_dropin_support(self):
         with tempfile.TemporaryDirectory() as tmp:
             main, dropin = self._paths(tmp)
@@ -140,6 +172,10 @@ class SftpSshdBackendTests(unittest.TestCase):
                 "Match User alice\n"
                 "    ForceCommand internal-sftp\n"
                 "# END SysApps SFTP user: alice\n"
+                "# BEGIN SYS_APPS SFTP alice\n"
+                "Match User alice\n"
+                "    ForceCommand internal-sftp\n"
+                "# END SYS_APPS SFTP alice\n"
                 "Match User external\n"
                 "    ForceCommand internal-sftp\n",
                 encoding="utf-8",
@@ -155,6 +191,7 @@ class SftpSshdBackendTests(unittest.TestCase):
                 self.assertTrue(ssh.remove_sshd_config("alice"))
             rendered = main.read_text(encoding="utf-8")
             self.assertNotIn("BEGIN SysApps SFTP user: alice", rendered)
+            self.assertNotIn("SYS_APPS SFTP alice", rendered)
             self.assertIn("Match User external", rendered)
             self.assertFalse((dropin / "sftp-alice.conf").exists())
 
