@@ -1,5 +1,6 @@
-__version__ = "1.2.48"
+__version__ = "1.2.49"
 
+# 1.2.49: locked Unix password audit distinguishes a preserved shadow hash from a lock with no password
 # 1.2.48: SSH effective audit exposes UsePAM so PAM-backed TOTP enforcement can be classified safely
 # 1.2.47: SSH TOTP audit follows PAM include/substack chains and detects globally required Google Authenticator
 # 1.2.46: recognize oldest SYS_APPS SFTP markers, repair enclosed leaf on explicit Apply, fail closed on malformed/nested deletion
