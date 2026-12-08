@@ -1,0 +1,66 @@
+{
+  "version": 1,
+  "commit_message": "Expose effective UsePAM in SSH security audit",
+  "replacements": [
+    {
+      "path": "ssh_security.py",
+      "old": "class SshEffectiveConfig:\n    permit_root_login: str = \"\"\n    password_authentication: str = \"\"\n    pubkey_authentication: str = \"\"\n    kbd_interactive_authentication: str = \"\"\n    authentication_methods: str = \"\"\n",
+      "new": "class SshEffectiveConfig:\n    permit_root_login: str = \"\"\n    password_authentication: str = \"\"\n    pubkey_authentication: str = \"\"\n    kbd_interactive_authentication: str = \"\"\n    authentication_methods: str = \"\"\n    use_pam: str = \"\"\n",
+      "expected": 1
+    },
+    {
+      "path": "ssh_security.py",
+      "old": "        \"kbdinteractiveauthentication\",\n        \"authenticationmethods\",\n    }\n",
+      "new": "        \"kbdinteractiveauthentication\",\n        \"authenticationmethods\",\n        \"usepam\",\n    }\n",
+      "expected": 1
+    },
+    {
+      "path": "ssh_security.py",
+      "old": "        kbd_interactive_authentication=values.get(\"kbdinteractiveauthentication\", \"\"),\n        authentication_methods=values.get(\"authenticationmethods\", \"\"),\n    )\n",
+      "new": "        kbd_interactive_authentication=values.get(\"kbdinteractiveauthentication\", \"\"),\n        authentication_methods=values.get(\"authenticationmethods\", \"\"),\n        use_pam=values.get(\"usepam\", \"\"),\n    )\n",
+      "expected": 1
+    },
+    {
+      "path": "tests/test_ssh_security.py",
+      "old": "        output = \"\\n\".join([\n            \"permitrootlogin prohibit-password\",\n            \"passwordauthentication no\",\n            \"pubkeyauthentication yes\",\n            \"kbdinteractiveauthentication yes\",\n            \"authenticationmethods publickey,keyboard-interactive\",\n        ])\n",
+      "new": "        output = \"\\n\".join([\n            \"permitrootlogin prohibit-password\",\n            \"passwordauthentication no\",\n            \"pubkeyauthentication yes\",\n            \"kbdinteractiveauthentication yes\",\n            \"authenticationmethods publickey,keyboard-interactive\",\n            \"usepam yes\",\n        ])\n",
+      "expected": 1
+    },
+    {
+      "path": "tests/test_ssh_security.py",
+      "old": "        self.assertEqual(state.authentication_methods, \"publickey,keyboard-interactive\")\n        run.assert_called_once_with([\n",
+      "new": "        self.assertEqual(state.authentication_methods, \"publickey,keyboard-interactive\")\n        self.assertEqual(state.use_pam, \"yes\")\n        run.assert_called_once_with([\n",
+      "expected": 1
+    },
+    {
+      "path": "__init__.py",
+      "old": "__version__ = \"1.2.47\"\n\n# 1.2.47: SSH TOTP audit follows PAM include/substack chains and detects globally required Google Authenticator\n",
+      "new": "__version__ = \"1.2.48\"\n\n# 1.2.48: SSH effective audit exposes UsePAM so PAM-backed TOTP enforcement can be classified safely\n# 1.2.47: SSH TOTP audit follows PAM include/substack chains and detects globally required Google Authenticator\n",
+      "expected": 1
+    },
+    {
+      "path": "Readme.md",
+      "old": "v1.2.47\n\n## SSH TOTP/PAM audit\n",
+      "new": "v1.2.48\n\n## SSH TOTP/PAM audit\n",
+      "expected": 1
+    },
+    {
+      "path": "Readme.md",
+      "old": "Read-only SSH security audit follows PAM `@include`, `auth include` and `auth substack` chains from `/etc/pam.d/sshd`. Google Authenticator found as `auth required` or `auth requisite` is reported separately as globally required SSH TOTP, so legacy deployments that keep `pam_google_authenticator.so` in `common-auth` are not mistaken for PAMOFF.\n",
+      "new": "Read-only SSH security audit follows PAM `@include`, `auth include` and `auth substack` chains from `/etc/pam.d/sshd`. Google Authenticator found as `auth required` or `auth requisite` is reported separately as globally required SSH TOTP, so legacy deployments that keep `pam_google_authenticator.so` in `common-auth` are not mistaken for PAMOFF. Effective SSH state also exposes `UsePAM`, so consumers can only treat PAM TOTP as enforced when PAM is actually active in sshd.\n",
+      "expected": 1
+    },
+    {
+      "path": ".github/workflows/test-fs-utils.yml",
+      "old": "          assert version == \"1.2.47\"\n",
+      "new": "          assert version == \"1.2.48\"\n",
+      "expected": 1
+    },
+    {
+      "path": ".github/workflows/test-sftp-rw-reconcile.yml",
+      "old": "assert v == \\\"1.2.47\\\"",
+      "new": "assert v == \\\"1.2.48\\\"",
+      "expected": 1
+    }
+  ]
+}
