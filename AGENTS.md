@@ -20,3 +20,7 @@
 - When a source file has its own `__VERSION__`/version marker, update it for behavior changes according to compatibility impact.
 - Keep the package `__version__` and README version current for released JBLibs behavior.
 - Shared UI changes require focused tests for both the library behavior and at least one consuming sys_apps path after the submodule pointer is updated.
+
+- Shared SSHD configuration ownership lives in `sshd_config.py`. Do not implement a second drop-in/main-config backend in SFTP, SSH Manager or another app. Backend selection is capability/configuration driven: if the validated global `sshd_config` actively Includes the managed `sshd_config.d` directory, use a dedicated drop-in; otherwise use a clearly marked `# BEGIN/END SysApps managed SSHD: <id>` block in the main config before the first `Match`.
+- The main-config backend is a legacy compatibility fallback, not the preferred layout. When an active drop-in Include later becomes available, Apply must remove the corresponding managed main-config block and move policy state to the drop-in. Never keep duplicate active policy in both backends.
+- SSHD compatibility must be detected from effective parser/config capabilities, not Ubuntu/OpenSSH version strings. Keyboard-interactive policy must use the shared capability detection for `KbdInteractiveAuthentication` versus `ChallengeResponseAuthentication`.
