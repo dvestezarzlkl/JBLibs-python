@@ -119,18 +119,9 @@ class SharedSshdConfigTests(unittest.TestCase):
             )
 
             paths.dropin_dir.mkdir()
-            main_without_managed = paths.main.read_text(encoding="utf-8")
-            begin = main_without_managed.index(
-                "# BEGIN SysApps managed SSHD: user-access:alice"
-            )
-            end_marker = "# END SysApps managed SSHD: user-access:alice"
-            end = main_without_managed.index(end_marker, begin) + len(end_marker)
-            main_without_managed = (
-                main_without_managed[:begin]
-                + main_without_managed[end:].lstrip("\n")
-            )
             paths.main.write_text(
-                f"Include {paths.dropin_dir}/*.conf\n" + main_without_managed,
+                f"Include {paths.dropin_dir}/*.conf\n"
+                + paths.main.read_text(encoding="utf-8"),
                 encoding="utf-8",
             )
 
