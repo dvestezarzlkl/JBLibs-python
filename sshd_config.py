@@ -138,7 +138,7 @@ def _write_atomic(path: Path, content: str | bytes, *, create_parent: bool = Fal
     data = content.encode("utf-8") if isinstance(content, str) else content
     mode = path.stat().st_mode & 0o777 if path.is_file() else 0o644
     fd, staged_name = tempfile.mkstemp(prefix=".jb-sshd-", dir=parent)
-    staged = Path(staged_name)
+    staged: Path | None = Path(staged_name)
     try:
         with os.fdopen(fd, "wb") as handle:
             handle.write(data)
@@ -146,9 +146,9 @@ def _write_atomic(path: Path, content: str | bytes, *, create_parent: bool = Fal
             os.fsync(handle.fileno())
         os.chmod(staged, mode)
         os.replace(staged, path)
-        staged = Path("")
+        staged = None
     finally:
-        if str(staged) and staged.exists():
+        if staged is not None and staged.exists():
             staged.unlink()
 
 
@@ -256,17 +256,33 @@ def _markers(policy_id: str) -> tuple[str, str]:
     )
 
 
-def _remove_managed_main_block(content: str, policy_id: str) -> str:
-    begin, end = _markers(policy_id)
+def _remove_marker_pair(content: str, begin: str, end: str, label: str) -> str:
     lines = content.splitlines(keepends=True)
     starts = [idx for idx, line in enumerate(lines) if line.strip() == begin]
     ends = [idx for idx, line in enumerate(lines) if line.strip() == end]
     if not starts and not ends:
         return content
     if len(starts) != 1 or len(ends) != 1 or ends[0] < starts[0]:
-        raise SshdConfigError(f"Malformed SysApps sshd block: {policy_id}")
+        raise SshdConfigError(f"Malformed SysApps sshd block: {label}")
     del lines[starts[0] : ends[0] + 1]
     return "".join(lines)
+
+
+def _remove_managed_main_block(
+    content: str,
+    policy_id: str,
+    legacy_markers: tuple[tuple[str, str], ...] = (),
+) -> str:
+    begin, end = _markers(policy_id)
+    cleaned = _remove_marker_pair(content, begin, end, policy_id)
+    for index, (legacy_begin, legacy_end) in enumerate(legacy_markers):
+        cleaned = _remove_marker_pair(
+            cleaned,
+            legacy_begin,
+            legacy_end,
+            f"{policy_id}:legacy:{index}",
+        )
+    return cleaned
 
 
 def _first_match_line(lines: list[str]) -> int:
@@ -282,8 +298,13 @@ def _first_match_line(lines: list[str]) -> int:
     return len(lines)
 
 
-def _render_managed_main(content: str, policy_id: str, managed_content: str) -> str:
-    cleaned = _remove_managed_main_block(content, policy_id)
+def _render_managed_main(
+    content: str,
+    policy_id: str,
+    managed_content: str,
+    legacy_markers: tuple[tuple[str, str], ...] = (),
+) -> str:
+    cleaned = _remove_managed_main_block(content, policy_id, legacy_markers)
     begin, end = _markers(policy_id)
     block = (
         begin
@@ -314,6 +335,7 @@ def apply_managed_config(
     *,
     paths: SshdConfigPaths = SshdConfigPaths(),
     runner: Runner = _default_runner,
+    legacy_markers: tuple[tuple[str, str], ...] = (),
 ) -> ManagedMutation:
     """Write one managed sshd fragment through the active backend.
 
@@ -333,7 +355,11 @@ def apply_managed_config(
     try:
         if backend == BACKEND_DROPIN:
             main_content = _read_text(paths.main)
-            cleaned = _remove_managed_main_block(main_content, identity)
+            cleaned = _remove_managed_main_block(
+                main_content,
+                identity,
+                legacy_markers,
+            )
             if cleaned != main_content:
                 _write_atomic(paths.main, cleaned)
             _write_atomic(
@@ -348,6 +374,7 @@ def apply_managed_config(
                 main_content,
                 identity,
                 managed_content,
+                legacy_markers,
             )
             _write_atomic(paths.main, rendered)
             if dropin_path.exists():
@@ -379,6 +406,7 @@ def remove_managed_config(
     *,
     paths: SshdConfigPaths = SshdConfigPaths(),
     runner: Runner = _default_runner,
+    legacy_markers: tuple[tuple[str, str], ...] = (),
 ) -> ManagedMutation:
     identity = _safe_policy_id(policy_id)
     filename = _safe_dropin_name(dropin_name)
@@ -388,7 +416,11 @@ def remove_managed_config(
 
     try:
         main_content = _read_text(paths.main)
-        cleaned = _remove_managed_main_block(main_content, identity)
+        cleaned = _remove_managed_main_block(
+            main_content,
+            identity,
+            legacy_markers,
+        )
         if cleaned != main_content:
             _write_atomic(paths.main, cleaned)
         if dropin_path.exists():
