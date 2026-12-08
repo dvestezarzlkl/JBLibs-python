@@ -342,6 +342,35 @@ def totp_state(username: str) -> TotpState:
     )
 
 
+def get_ssh_ports() -> tuple[int, ...]:
+    """Return configured SSHD listen ports from the effective global config."""
+    try:
+        result = _run(["sshd", "-T"])
+    except (OSError, subprocess.SubprocessError):
+        return ()
+    if result.returncode != 0:
+        return ()
+
+    ports: list[int] = []
+    for raw in result.stdout.splitlines():
+        key, sep, value = raw.partition(" ")
+        if not sep or key.strip().lower() != "port":
+            continue
+        try:
+            port = int(value.strip())
+        except ValueError:
+            continue
+        if 1 <= port <= 65535 and port not in ports:
+            ports.append(port)
+    return tuple(ports)
+
+
+def get_ssh_port() -> int | None:
+    """Return the primary configured SSHD port, or None when unresolved."""
+    ports = get_ssh_ports()
+    return ports[0] if ports else None
+
+
 def sshd_effective(
     username: str,
     *,
