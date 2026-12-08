@@ -2,7 +2,11 @@
 
 Soubor pomocných knihoven pro python, changelog viz git změny
 
-v1.2.50
+v1.2.51
+
+## Fresh SSH acknowledgement through sudo
+
+`session_ack.current_session_info()` still prefers the current process environment. If `sudo` removed `SSH_CONNECTION`, runtime acknowledgement may recover `SSH_CONNECTION`/`SSH_TTY` from the actual Linux `/proc` parent chain, but only when that same ancestry reaches a real `sshd` or `sshd-session` process. Explicit test/provided environments never use this fallback. This preserves the fresh-transport guard while allowing the intended `ssh ... "sudo sys_apps ssh-ack TOKEN"` workflow on systems whose sudo policy does not retain SSH variables.
 
 ## SSH port resolver
 

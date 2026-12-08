@@ -8,8 +8,10 @@ from unittest.mock import patch
 
 from libs.JBLibs.session_ack import (
     SessionAckError,
+    SessionInfo,
     acknowledge_pending,
     create_pending_ack,
+    current_session_info,
     is_pending_acknowledged,
 )
 
@@ -169,6 +171,135 @@ class SessionAckTests(unittest.TestCase):
             self.assertNotIn(token, raw)
             self.assertEqual(data["expected_user"], "root")
             self.assertEqual(data["purpose"], "ssh-root-policy")
+
+    def test_runtime_session_recovers_ssh_connection_lost_by_sudo(self):
+        proc_env = {
+            500: {},
+            400: {"SUDO_USER": "dvestezar"},
+            300: {
+                "SSH_CONNECTION": "10.0.0.5 41001 10.0.0.10 22",
+                "SSH_TTY": "/dev/pts/2",
+            },
+            200: {},
+        }
+        proc_name = {
+            500: "python3",
+            400: "sudo",
+            300: "bash",
+            200: "sshd",
+        }
+        proc_parent = {
+            500: 400,
+            400: 300,
+            300: 200,
+            200: 1,
+        }
+        with (
+            patch.object(os, "getpid", return_value=500),
+            patch(
+                "libs.JBLibs.session_ack._read_proc_environ",
+                side_effect=lambda pid: proc_env.get(pid, {}),
+            ),
+            patch(
+                "libs.JBLibs.session_ack._read_proc_name",
+                side_effect=lambda pid: proc_name.get(pid, ""),
+            ),
+            patch(
+                "libs.JBLibs.session_ack._read_proc_parent_pid",
+                side_effect=lambda pid: proc_parent.get(pid, 0),
+            ),
+        ):
+            info = current_session_info()
+
+        self.assertEqual(
+            info,
+            SessionInfo(
+                ssh_connection="10.0.0.5 41001 10.0.0.10 22",
+                ssh_tty="/dev/pts/2",
+            ),
+        )
+
+    def test_runtime_session_recovery_requires_real_sshd_ancestor(self):
+        proc_env = {
+            500: {},
+            400: {"SSH_CONNECTION": "fake 1 local 22"},
+            300: {},
+        }
+        proc_name = {
+            500: "python3",
+            400: "bash",
+            300: "systemd",
+        }
+        proc_parent = {
+            500: 400,
+            400: 300,
+            300: 1,
+        }
+        with (
+            patch.object(os, "getpid", return_value=500),
+            patch(
+                "libs.JBLibs.session_ack._read_proc_environ",
+                side_effect=lambda pid: proc_env.get(pid, {}),
+            ),
+            patch(
+                "libs.JBLibs.session_ack._read_proc_name",
+                side_effect=lambda pid: proc_name.get(pid, ""),
+            ),
+            patch(
+                "libs.JBLibs.session_ack._read_proc_parent_pid",
+                side_effect=lambda pid: proc_parent.get(pid, 0),
+            ),
+        ):
+            info = current_session_info()
+
+        self.assertEqual(info, SessionInfo())
+
+    def test_explicit_empty_env_does_not_use_proc_fallback(self):
+        with patch(
+            "libs.JBLibs.session_ack._recover_ssh_session_from_proc"
+        ) as recover:
+            self.assertEqual(current_session_info({}), SessionInfo())
+        recover.assert_not_called()
+
+    def test_sudo_ack_uses_recovered_transport_and_sudo_identity(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = self._pending(Path(tmp))
+            with patch(
+                "libs.JBLibs.session_ack.secrets.token_hex",
+                return_value="13572468",
+            ):
+                token = create_pending_ack(
+                    path,
+                    expires_at=1090.0,
+                    rollback_unit="jb-test",
+                    expected_user="dvestezar",
+                    env=self._origin(),
+                    now=1000.0,
+                )
+
+            with (
+                patch.object(os, "geteuid", return_value=0),
+                patch(
+                    "libs.JBLibs.session_ack._recover_ssh_session_from_proc",
+                    return_value=SessionInfo(
+                        ssh_connection="10.0.0.5 41001 10.0.0.10 22",
+                        ssh_tty="/dev/pts/2",
+                    ),
+                ),
+                patch.dict(
+                    os.environ,
+                    {"SUDO_USER": "dvestezar"},
+                    clear=True,
+                ),
+            ):
+                result = acknowledge_pending(
+                    token,
+                    path=path,
+                    now=1001.0,
+                )
+
+            self.assertEqual(result.authenticated_user, "dvestezar")
+            self.assertFalse(result.already_acknowledged)
 
     def test_non_ssh_wrong_and_expired_are_rejected(self):
         with tempfile.TemporaryDirectory() as tmp:

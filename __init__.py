@@ -1,5 +1,6 @@
-__version__ = "1.2.50"
+__version__ = "1.2.51"
 
+# 1.2.51: fresh-SSH acknowledgement recovers SSH transport metadata across sudo from verified sshd process ancestry
 # 1.2.50: expose one read-only SSHD port resolver from effective sshd -T output
 # 1.2.49: locked Unix password audit distinguishes a preserved shadow hash from a lock with no password
 # 1.2.48: SSH effective audit exposes UsePAM so PAM-backed TOTP enforcement can be classified safely
