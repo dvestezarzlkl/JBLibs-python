@@ -1,0 +1,48 @@
+{
+  "version": 1,
+  "commit_message": "Detect required SSH TOTP through PAM include chains",
+  "replacements": [
+    {
+      "path": "ssh_security.py",
+      "old": "@dataclass(frozen=True)\nclass TotpState:\n    package_installed: bool\n    pam_module_installed: bool\n    pam_sshd_enabled: bool\n    user_secret_present: bool\n    user_secret_safe: bool\n",
+      "new": "@dataclass(frozen=True)\nclass TotpState:\n    package_installed: bool\n    pam_module_installed: bool\n    pam_sshd_enabled: bool\n    user_secret_present: bool\n    user_secret_safe: bool\n    pam_sshd_required: bool = False\n",
+      "expected": 1
+    },
+    {
+      "path": "ssh_security.py",
+      "old": "def _pam_sshd_google_enabled(path: Path = Path(\"/etc/pam.d/sshd\")) -> bool:\n    try:\n        if path.is_symlink() or not path.is_file():\n            return False\n        for raw in path.read_text(encoding=\"utf-8\", errors=\"replace\").splitlines():\n            line = raw.strip()\n            if not line or line.startswith(\"#\"):\n                continue\n            if re.search(r\"\\bpam_google_authenticator\\.so\\b\", line):\n                return True\n    except OSError:\n        return False\n    return False\n\n\ndef totp_state(username: str) -> TotpState:\n    package = _package_installed(\"libpam-google-authenticator\")\n    module = _google_pam_module_installed()\n    pam_enabled = _pam_sshd_google_enabled()\n",
+      "new": "def _pam_sshd_google_state(\n    path: Path = Path(\"/etc/pam.d/sshd\"),\n    *,\n    _seen: set[Path] | None = None,\n) -> tuple[bool, bool]:\n    \"\"\"Return (reachable, required) for Google Authenticator in SSH PAM auth.\"\"\"\n    seen = set() if _seen is None else _seen\n    try:\n        canonical = path.resolve(strict=False)\n    except OSError:\n        canonical = path\n    if canonical in seen:\n        return False, False\n    seen.add(canonical)\n\n    try:\n        if path.is_symlink() or not path.is_file():\n            return False, False\n        lines = path.read_text(encoding=\"utf-8\", errors=\"replace\").splitlines()\n    except OSError:\n        return False, False\n\n    enabled = False\n    required = False\n    for raw in lines:\n        line = raw.strip()\n        if not line or line.startswith(\"#\"):\n            continue\n\n        include = re.match(r\"^@include\\s+([A-Za-z0-9._-]+)\\s*$\", line)\n        if include is None:\n            include = re.match(\n                r\"^auth\\s+(?:include|substack)\\s+([A-Za-z0-9._-]+)\\b\",\n                line,\n            )\n        if include is not None:\n            child_enabled, child_required = _pam_sshd_google_state(\n                path.parent / include.group(1),\n                _seen=seen,\n            )\n            enabled = enabled or child_enabled\n            required = required or child_required\n            continue\n\n        if not re.match(r\"^auth\\s+\", line):\n            continue\n        if not re.search(r\"\\bpam_google_authenticator\\.so\\b\", line):\n            continue\n\n        enabled = True\n        fields = line.split()\n        control = fields[1].lower() if len(fields) > 1 else \"\"\n        if control in {\"required\", \"requisite\"}:\n            required = True\n\n    return enabled, required\n\n\ndef _pam_sshd_google_enabled(path: Path = Path(\"/etc/pam.d/sshd\")) -> bool:\n    \"\"\"Backward-compatible reachability helper.\"\"\"\n    return _pam_sshd_google_state(path)[0]\n\n\ndef totp_state(username: str) -> TotpState:\n    package = _package_installed(\"libpam-google-authenticator\")\n    module = _google_pam_module_installed()\n    pam_enabled, pam_required = _pam_sshd_google_state()\n",
+      "expected": 1
+    },
+    {
+      "path": "ssh_security.py",
+      "old": "    except KeyError:\n        return TotpState(package, module, pam_enabled, False, False)\n",
+      "new": "    except KeyError:\n        return TotpState(\n            package,\n            module,\n            pam_enabled,\n            False,\n            False,\n            pam_required,\n        )\n",
+      "expected": 1
+    },
+    {
+      "path": "ssh_security.py",
+      "old": "    return TotpState(package, module, pam_enabled, present, safe)\n",
+      "new": "    return TotpState(\n        package,\n        module,\n        pam_enabled,\n        present,\n        safe,\n        pam_required,\n    )\n",
+      "expected": 1
+    },
+    {
+      "path": "tests/test_ssh_security.py",
+      "old": "    def test_totp_secret_reports_permissions_without_reading_secret(self):\n        with tempfile.TemporaryDirectory() as tmp:\n            secret = Path(tmp) / \".google_authenticator\"\n            secret.write_text(\"SECRET-DATA\", encoding=\"utf-8\")\n            secret.chmod(0o600)\n            st = secret.stat()\n            entry = SimpleNamespace(pw_dir=tmp, pw_uid=st.st_uid)\n            with (\n                patch.object(sec, \"_package_installed\", return_value=True),\n                patch.object(sec, \"_google_pam_module_installed\", return_value=True),\n                patch.object(sec, \"_pam_sshd_google_enabled\", return_value=True),\n                patch.object(sec.pwd, \"getpwnam\", return_value=entry),\n            ):\n                state = sec.totp_state(\"alice\")\n            self.assertTrue(state.user_secret_present)\n            self.assertTrue(state.user_secret_safe)\n\n",
+      "new": "    def test_pam_google_authenticator_follows_include_chain_and_marks_required(self):\n        with tempfile.TemporaryDirectory() as tmp:\n            pam_dir = Path(tmp)\n            sshd = pam_dir / \"sshd\"\n            common = pam_dir / \"common-auth\"\n            sshd.write_text(\"@include common-auth\\n\", encoding=\"utf-8\")\n            common.write_text(\n                \"auth [success=1 default=ignore] pam_unix.so nullok\\n\"\n                \"auth required pam_google_authenticator.so\\n\",\n                encoding=\"utf-8\",\n            )\n\n            enabled, required = sec._pam_sshd_google_state(sshd)\n\n            self.assertTrue(enabled)\n            self.assertTrue(required)\n            self.assertTrue(sec._pam_sshd_google_enabled(sshd))\n\n    def test_totp_secret_reports_permissions_without_reading_secret(self):\n        with tempfile.TemporaryDirectory() as tmp:\n            secret = Path(tmp) / \".google_authenticator\"\n            secret.write_text(\"SECRET-DATA\", encoding=\"utf-8\")\n            secret.chmod(0o600)\n            st = secret.stat()\n            entry = SimpleNamespace(pw_dir=tmp, pw_uid=st.st_uid)\n            with (\n                patch.object(sec, \"_package_installed\", return_value=True),\n                patch.object(sec, \"_google_pam_module_installed\", return_value=True),\n                patch.object(sec, \"_pam_sshd_google_state\", return_value=(True, True)),\n                patch.object(sec.pwd, \"getpwnam\", return_value=entry),\n            ):\n                state = sec.totp_state(\"alice\")\n            self.assertTrue(state.user_secret_present)\n            self.assertTrue(state.user_secret_safe)\n            self.assertTrue(state.pam_sshd_required)\n\n",
+      "expected": 1
+    },
+    {
+      "path": "__init__.py",
+      "old": "__version__ = \"1.2.46\"\n\n# 1.2.46: recognize oldest SYS_APPS SFTP markers, repair enclosed leaf on explicit Apply, fail closed on malformed/nested deletion\n",
+      "new": "__version__ = \"1.2.47\"\n\n# 1.2.47: SSH TOTP audit follows PAM include/substack chains and detects globally required Google Authenticator\n# 1.2.46: recognize oldest SYS_APPS SFTP markers, repair enclosed leaf on explicit Apply, fail closed on malformed/nested deletion\n",
+      "expected": 1
+    },
+    {
+      "path": "Readme.md",
+      "old": "v1.2.46\n\n## SFTP / Samba remount recovery\n",
+      "new": "v1.2.47\n\n## SSH TOTP/PAM audit\n\nRead-only SSH security audit follows PAM `@include`, `auth include` and `auth substack` chains from `/etc/pam.d/sshd`. Google Authenticator found as `auth required` or `auth requisite` is reported separately as globally required SSH TOTP, so legacy deployments that keep `pam_google_authenticator.so` in `common-auth` are not mistaken for PAMOFF.\n\n## SFTP / Samba remount recovery\n",
+      "expected": 1
+    }
+  ]
+}
