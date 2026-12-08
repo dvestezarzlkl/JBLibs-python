@@ -1,0 +1,30 @@
+{
+  "version": 1,
+  "commit_message": "Add shared SSHD port resolver",
+  "replacements": [
+    {
+      "path": "ssh_security.py",
+      "old": "def sshd_effective(\n    username: str,\n    *,\n    address: str = \"127.0.0.1\",\n    host: str = \"localhost\",\n) -> SshEffectiveConfig | None:\n",
+      "new": "def get_ssh_ports() -> tuple[int, ...]:\n    \"\"\"Return configured SSHD listen ports from the effective global config.\"\"\"\n    try:\n        result = _run([\"sshd\", \"-T\"])\n    except (OSError, subprocess.SubprocessError):\n        return ()\n    if result.returncode != 0:\n        return ()\n\n    ports: list[int] = []\n    for raw in result.stdout.splitlines():\n        key, sep, value = raw.partition(\" \")\n        if not sep or key.strip().lower() != \"port\":\n            continue\n        try:\n            port = int(value.strip())\n        except ValueError:\n            continue\n        if 1 <= port <= 65535 and port not in ports:\n            ports.append(port)\n    return tuple(ports)\n\n\ndef get_ssh_port() -> int | None:\n    \"\"\"Return the primary configured SSHD port, or None when unresolved.\"\"\"\n    ports = get_ssh_ports()\n    return ports[0] if ports else None\n\n\ndef sshd_effective(\n    username: str,\n    *,\n    address: str = \"127.0.0.1\",\n    host: str = \"localhost\",\n) -> SshEffectiveConfig | None:\n",
+      "expected": 1
+    },
+    {
+      "path": "tests/test_ssh_security.py",
+      "old": "    def test_sshd_effective_parses_security_fields(self):\n",
+      "new": "    def test_get_ssh_ports_parses_effective_sshd_ports(self):\n        output = \"\\n\".join([\n            \"port 22\",\n            \"port 2222\",\n            \"port 22\",\n            \"addressfamily any\",\n        ])\n        with patch.object(\n            sec,\n            \"_run\",\n            return_value=SimpleNamespace(\n                returncode=0,\n                stdout=output,\n                stderr=\"\",\n            ),\n        ) as run:\n            self.assertEqual(sec.get_ssh_ports(), (22, 2222))\n            self.assertEqual(sec.get_ssh_port(), 22)\n\n        self.assertEqual(run.call_count, 2)\n        run.assert_called_with([\"sshd\", \"-T\"])\n\n    def test_get_ssh_ports_fails_closed_when_sshd_probe_fails(self):\n        with patch.object(\n            sec,\n            \"_run\",\n            return_value=SimpleNamespace(\n                returncode=1,\n                stdout=\"\",\n                stderr=\"bad config\",\n            ),\n        ):\n            self.assertEqual(sec.get_ssh_ports(), ())\n            self.assertIsNone(sec.get_ssh_port())\n\n    def test_sshd_effective_parses_security_fields(self):\n",
+      "expected": 1
+    },
+    {
+      "path": "__init__.py",
+      "old": "__version__ = \"1.2.49\"\n\n# 1.2.49: locked Unix password audit distinguishes a preserved shadow hash from a lock with no password\n",
+      "new": "__version__ = \"1.2.50\"\n\n# 1.2.50: expose one read-only SSHD port resolver from effective sshd -T output\n# 1.2.49: locked Unix password audit distinguishes a preserved shadow hash from a lock with no password\n",
+      "expected": 1
+    },
+    {
+      "path": "Readme.md",
+      "old": "v1.2.49\n\n## SSH locked-password audit\n",
+      "new": "v1.2.50\n\n## SSH port resolver\n\n`ssh_security.get_ssh_ports()` reads the effective global SSHD configuration through read-only `sshd -T` and returns validated configured listen ports. `get_ssh_port()` returns the primary port. Consumers should reuse this resolver for UI/status and command generation instead of duplicating SSH port detection.\n\n## SSH locked-password audit\n",
+      "expected": 1
+    }
+  ]
+}
