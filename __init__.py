@@ -1,5 +1,6 @@
-__version__ = "1.2.43"
+__version__ = "1.2.44"
 
+# 1.2.44: shared capability-driven sshd managed-config backend (active drop-ins or marked main-config fallback), effective probes and legacy migration
 # 1.2.43: Samba config validation plus one-shot full smbd restart recovery when managed CIFS remount still fails after reload/close-share
 # 1.2.42: capability-based SFTP sshd backend supports systems without active sshd_config.d Include, with effective validation and rollback
 # 1.2.41: reusable interactive IPv4/IPv6 CIDR list editor with canonical normalization

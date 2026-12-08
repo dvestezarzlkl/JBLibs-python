@@ -1,0 +1,332 @@
+from __future__ import annotations
+
+import tempfile
+import types
+import unittest
+from pathlib import Path
+
+from sshd_config import (
+    BACKEND_DROPIN,
+    BACKEND_MAIN,
+    SshdConfigPaths,
+    apply_managed_config,
+    detect_keyboard_interactive_directive,
+    detect_sshd_config_backend,
+    keyboard_interactive_enabled,
+    managed_config_matches,
+    remove_managed_config,
+    restore_mutation,
+)
+
+
+class SharedSshdConfigTests(unittest.TestCase):
+    def _paths(self, tmp: str) -> SshdConfigPaths:
+        root = Path(tmp)
+        return SshdConfigPaths(
+            main=root / "sshd_config",
+            dropin_dir=root / "sshd_config.d",
+        )
+
+    @staticmethod
+    def _ok_runner(args, check=False, timeout=20):
+        if "-T" in args:
+            return types.SimpleNamespace(
+                returncode=0,
+                stdout="passwordauthentication yes\nkbdinteractiveauthentication no\n",
+                stderr="",
+            )
+        return types.SimpleNamespace(returncode=0, stdout="", stderr="")
+
+    def test_active_include_selects_dropin_backend(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            paths = self._paths(tmp)
+            paths.main.write_text(
+                f"Include {paths.dropin_dir}/*.conf\n"
+                "Subsystem sftp internal-sftp\n",
+                encoding="utf-8",
+            )
+            self.assertEqual(
+                detect_sshd_config_backend(paths=paths, runner=self._ok_runner),
+                BACKEND_DROPIN,
+            )
+
+    def test_missing_include_selects_main_backend(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            paths = self._paths(tmp)
+            paths.main.write_text(
+                "Subsystem sftp internal-sftp\n",
+                encoding="utf-8",
+            )
+            self.assertEqual(
+                detect_sshd_config_backend(paths=paths, runner=self._ok_runner),
+                BACKEND_MAIN,
+            )
+
+    def test_main_backend_inserts_managed_block_before_first_match(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            paths = self._paths(tmp)
+            paths.main.write_text(
+                "Port 22\n"
+                "PasswordAuthentication yes\n\n"
+                "Match User external\n"
+                "    PasswordAuthentication no\n",
+                encoding="utf-8",
+            )
+            mutation = apply_managed_config(
+                "user-access:alice",
+                "02-jb-user-alice.conf",
+                "Match User alice\n    PubkeyAuthentication yes\n\nMatch all\n",
+                paths=paths,
+                runner=self._ok_runner,
+            )
+            self.assertEqual(mutation.backend, BACKEND_MAIN)
+            self.assertFalse(paths.dropin_dir.exists())
+            rendered = paths.main.read_text(encoding="utf-8")
+            self.assertLess(
+                rendered.index("# BEGIN SysApps managed SSHD: user-access:alice"),
+                rendered.index("Match User external"),
+            )
+            self.assertIn("Match User alice", rendered)
+
+            restore_mutation(mutation)
+            self.assertNotIn(
+                "BEGIN SysApps managed SSHD",
+                paths.main.read_text(encoding="utf-8"),
+            )
+
+    def test_backend_migrates_managed_main_block_to_dropin_when_include_becomes_active(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            paths = self._paths(tmp)
+            paths.main.write_text(
+                "Port 22\n"
+                "# BEGIN SysApps managed SSHD: user-access:alice\n"
+                "Match User alice\n"
+                "    PasswordAuthentication no\n"
+                "# END SysApps managed SSHD: user-access:alice\n",
+                encoding="utf-8",
+            )
+
+            first = apply_managed_config(
+                "user-access:alice",
+                "02-jb-user-alice.conf",
+                "Match User alice\n    PasswordAuthentication no\n",
+                paths=paths,
+                runner=self._ok_runner,
+            )
+            self.assertEqual(first.backend, BACKEND_MAIN)
+            self.assertIn(
+                "# BEGIN SysApps managed SSHD: user-access:alice",
+                paths.main.read_text(encoding="utf-8"),
+            )
+
+            paths.dropin_dir.mkdir()
+            paths.main.write_text(
+                f"Include {paths.dropin_dir}/*.conf\n"
+                + paths.main.read_text(encoding="utf-8"),
+                encoding="utf-8",
+            )
+
+            second = apply_managed_config(
+                "user-access:alice",
+                "02-jb-user-alice.conf",
+                "Match User alice\n    PasswordAuthentication no\n",
+                paths=paths,
+                runner=self._ok_runner,
+            )
+            self.assertEqual(second.backend, BACKEND_DROPIN)
+            rendered_main = paths.main.read_text(encoding="utf-8")
+            self.assertNotIn(
+                "# BEGIN SysApps managed SSHD: user-access:alice",
+                rendered_main,
+            )
+            self.assertTrue(
+                (paths.dropin_dir / "02-jb-user-alice.conf").is_file()
+            )
+
+    def test_dropin_backend_writes_only_dropin_and_cleans_legacy_main_block(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            paths = self._paths(tmp)
+            begin = "# BEGIN Legacy alice"
+            end = "# END Legacy alice"
+            paths.main.write_text(
+                f"Include {paths.dropin_dir}/*.conf\n"
+                f"{begin}\nold\n{end}\n",
+                encoding="utf-8",
+            )
+            mutation = apply_managed_config(
+                "user-access:alice",
+                "02-jb-user-alice.conf",
+                "Match User alice\n    PubkeyAuthentication yes\n",
+                paths=paths,
+                runner=self._ok_runner,
+                legacy_markers=((begin, end),),
+            )
+            self.assertEqual(mutation.backend, BACKEND_DROPIN)
+            self.assertTrue((paths.dropin_dir / "02-jb-user-alice.conf").is_file())
+            self.assertNotIn(begin, paths.main.read_text(encoding="utf-8"))
+
+    def test_remove_cleans_dropin_and_main_managed_block(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            paths = self._paths(tmp)
+            paths.main.write_text(
+                "Port 22\n"
+                "# BEGIN SysApps managed SSHD: user-access:alice\n"
+                "Match User alice\n"
+                "    PubkeyAuthentication yes\n"
+                "# END SysApps managed SSHD: user-access:alice\n",
+                encoding="utf-8",
+            )
+            paths.dropin_dir.mkdir()
+            dropin = paths.dropin_dir / "02-jb-user-alice.conf"
+            dropin.write_text("stale\n", encoding="utf-8")
+
+            mutation = remove_managed_config(
+                "user-access:alice",
+                "02-jb-user-alice.conf",
+                paths=paths,
+                runner=self._ok_runner,
+            )
+            self.assertNotIn(
+                "BEGIN SysApps managed SSHD",
+                paths.main.read_text(encoding="utf-8"),
+            )
+            self.assertFalse(dropin.exists())
+            restore_mutation(mutation)
+            self.assertTrue(dropin.exists())
+
+    def test_managed_config_matches_dropin_and_detects_stale_main_copy(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            paths = self._paths(tmp)
+            paths.dropin_dir.mkdir()
+            content = "Match User alice\n    PasswordAuthentication no\n"
+            paths.main.write_text(
+                f"Include {paths.dropin_dir}/*.conf\n",
+                encoding="utf-8",
+            )
+            apply_managed_config(
+                "user-access:alice",
+                "00-jb-user-alice.conf",
+                content,
+                paths=paths,
+                runner=self._ok_runner,
+            )
+            self.assertTrue(
+                managed_config_matches(
+                    "user-access:alice",
+                    "00-jb-user-alice.conf",
+                    content,
+                    paths=paths,
+                    runner=self._ok_runner,
+                )
+            )
+            paths.main.write_text(
+                paths.main.read_text(encoding="utf-8")
+                + "# BEGIN SysApps managed SSHD: user-access:alice\n"
+                + content
+                + "# END SysApps managed SSHD: user-access:alice\n",
+                encoding="utf-8",
+            )
+            self.assertFalse(
+                managed_config_matches(
+                    "user-access:alice",
+                    "00-jb-user-alice.conf",
+                    content,
+                    paths=paths,
+                    runner=self._ok_runner,
+                )
+            )
+
+    def test_managed_config_matches_main_backend_and_absent_state(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            paths = self._paths(tmp)
+            paths.main.write_text("Port 22\n", encoding="utf-8")
+            content = "Match User alice\n    PubkeyAuthentication yes\n"
+            apply_managed_config(
+                "user-access:alice",
+                "00-jb-user-alice.conf",
+                content,
+                paths=paths,
+                runner=self._ok_runner,
+            )
+            self.assertTrue(
+                managed_config_matches(
+                    "user-access:alice",
+                    "00-jb-user-alice.conf",
+                    content,
+                    paths=paths,
+                    runner=self._ok_runner,
+                )
+            )
+            self.assertFalse(
+                managed_config_matches(
+                    "user-access:alice",
+                    "00-jb-user-alice.conf",
+                    None,
+                    paths=paths,
+                    runner=self._ok_runner,
+                )
+            )
+            remove_managed_config(
+                "user-access:alice",
+                "00-jb-user-alice.conf",
+                paths=paths,
+                runner=self._ok_runner,
+            )
+            self.assertTrue(
+                managed_config_matches(
+                    "user-access:alice",
+                    "00-jb-user-alice.conf",
+                    None,
+                    paths=paths,
+                    runner=self._ok_runner,
+                )
+            )
+
+    def test_keyboard_interactive_probe_falls_back_to_challenge_response(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            paths = self._paths(tmp)
+            paths.main.write_text("Port 22\n", encoding="utf-8")
+
+            def runner(args, check=False, timeout=20):
+                if "-T" not in args:
+                    return types.SimpleNamespace(returncode=0, stdout="", stderr="")
+                cfg = Path(args[args.index("-f") + 1]).read_text(encoding="utf-8")
+                if cfg.startswith("KbdInteractiveAuthentication"):
+                    return types.SimpleNamespace(
+                        returncode=255,
+                        stdout="",
+                        stderr="Bad configuration option",
+                    )
+                return types.SimpleNamespace(
+                    returncode=0,
+                    stdout="challengeresponseauthentication no\n",
+                    stderr="",
+                )
+
+            self.assertEqual(
+                detect_keyboard_interactive_directive(
+                    paths=paths,
+                    runner=runner,
+                    probe_user="alice",
+                ),
+                "ChallengeResponseAuthentication",
+            )
+
+    def test_keyboard_interactive_enabled_is_conservative(self):
+        self.assertFalse(
+            keyboard_interactive_enabled(
+                {"kbdinteractiveauthentication": "no"}
+            )
+        )
+        self.assertTrue(
+            keyboard_interactive_enabled(
+                {
+                    "kbdinteractiveauthentication": "no",
+                    "challengeresponseauthentication": "yes",
+                }
+            )
+        )
+
+
+if __name__ == "__main__":
+    unittest.main()
