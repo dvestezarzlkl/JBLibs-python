@@ -2,7 +2,11 @@
 
 Soubor pomocných knihoven pro python, changelog viz git změny
 
-v1.2.48
+v1.2.49
+
+## SSH locked-password audit
+
+U zamčeného Unix účtu samotné `passwd -S` vrací jen stav `L/LK` a neříká, zda za lockem stále existuje password hash. `ssh_security.password_state()` proto jen pro tento nejednoznačný stav doplní read-only NSS dotaz `getent shadow <user>` a okamžitě ho redukuje na boolean `has_password`; obsah shadow hashe se nevrací ani neloguje. Tím audit i SSH security wizard správně rozliší `LOCK + uložené heslo` od `LOCK bez hesla`.
 
 ## SSH TOTP/PAM audit
 

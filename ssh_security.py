@@ -148,6 +148,35 @@ def authorized_key_count(username: str) -> int:
     return len(list_authorized_keys(username))
 
 
+def _locked_password_has_hash(username: str) -> bool | None:
+    """Return whether a locked shadow entry still contains a password hash.
+
+    passwd -S reports only the lock state for L/LK and cannot distinguish
+    a locked stored hash from an account that has no stored password.
+    Read the NSS shadow entry only for that ambiguous case and reduce it
+    immediately to a boolean; the shadow value itself is never returned
+    or logged.
+    """
+    try:
+        result = _run(["getent", "shadow", username])
+    except (OSError, subprocess.SubprocessError):
+        return None
+    if result.returncode != 0:
+        return None
+
+    for raw in result.stdout.splitlines():
+        fields = raw.split(":")
+        if len(fields) < 2 or fields[0] != username:
+            continue
+        value = fields[1]
+        while value.startswith("!"):
+            value = value[1:]
+        if not value or value.startswith("*"):
+            return False
+        return True
+    return None
+
+
 def password_state(username: str) -> PasswordState:
     try:
         result = _run(["passwd", "-S", username])
@@ -162,7 +191,7 @@ def password_state(username: str) -> PasswordState:
     if code == "P":
         return PasswordState(code, True, False)
     if code in {"L", "LK"}:
-        return PasswordState(code, None, True)
+        return PasswordState(code, _locked_password_has_hash(username), True)
     if code in {"NP", "N"}:
         return PasswordState(code, False, False)
     return PasswordState(code, None, None)

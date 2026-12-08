@@ -84,12 +84,75 @@ class SshSecurityAuditTests(unittest.TestCase):
     def test_password_state(self):
         for output, expected in (
             ("alice P 01/01/2026 0 99999 7 -1\n", (True, False)),
-            ("alice L 01/01/2026 0 99999 7 -1\n", (None, True)),
             ("alice NP 01/01/2026 0 99999 7 -1\n", (False, False)),
         ):
-            with patch.object(sec, "_run", return_value=SimpleNamespace(returncode=0, stdout=output, stderr="")):
+            with patch.object(
+                sec,
+                "_run",
+                return_value=SimpleNamespace(
+                    returncode=0,
+                    stdout=output,
+                    stderr="",
+                ),
+            ):
                 state = sec.password_state("alice")
                 self.assertEqual((state.has_password, state.locked), expected)
+
+    def test_locked_password_state_detects_preserved_hash(self):
+        secret = "!$y$j9T$not-exposed-test-hash"
+        responses = [
+            SimpleNamespace(
+                returncode=0,
+                stdout="alice L 01/01/2026 0 99999 7 -1\n",
+                stderr="",
+            ),
+            SimpleNamespace(
+                returncode=0,
+                stdout=f"alice:{secret}:20000:0:99999:7:::\n",
+                stderr="",
+            ),
+        ]
+        with patch.object(sec, "_run", side_effect=responses):
+            state = sec.password_state("alice")
+
+        self.assertTrue(state.has_password)
+        self.assertTrue(state.locked)
+        self.assertNotIn(secret, repr(state))
+
+    def test_locked_password_state_detects_missing_hash(self):
+        for shadow_value in ("!", "!!", "*", "!*"):
+            responses = [
+                SimpleNamespace(
+                    returncode=0,
+                    stdout="alice L 01/01/2026 0 99999 7 -1\n",
+                    stderr="",
+                ),
+                SimpleNamespace(
+                    returncode=0,
+                    stdout=f"alice:{shadow_value}:20000:0:99999:7:::\n",
+                    stderr="",
+                ),
+            ]
+            with patch.object(sec, "_run", side_effect=responses):
+                state = sec.password_state("alice")
+
+            self.assertFalse(state.has_password)
+            self.assertTrue(state.locked)
+
+    def test_locked_password_state_stays_unknown_when_shadow_is_unavailable(self):
+        responses = [
+            SimpleNamespace(
+                returncode=0,
+                stdout="alice L 01/01/2026 0 99999 7 -1\n",
+                stderr="",
+            ),
+            SimpleNamespace(returncode=2, stdout="", stderr=""),
+        ]
+        with patch.object(sec, "_run", side_effect=responses):
+            state = sec.password_state("alice")
+
+        self.assertIsNone(state.has_password)
+        self.assertTrue(state.locked)
 
     def test_sshd_effective_parses_security_fields(self):
         output = "\n".join([
