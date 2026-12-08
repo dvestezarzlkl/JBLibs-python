@@ -31,6 +31,7 @@ Match User {user}
     ChrootDirectory {jail}
     ForceCommand internal-sftp
     PasswordAuthentication no
+    AuthenticationMethods publickey
     AuthorizedKeysFile {authKey}
     X11Forwarding no
     AllowTcpForwarding no
@@ -85,6 +86,7 @@ def validate_sftp_effective(user: str, jail: str, auth_key: str) -> bool:
         "forcecommand": "internal-sftp",
         "chrootdirectory": jail,
         "passwordauthentication": "no",
+        "authenticationmethods": "publickey",
         "x11forwarding": "no",
         "allowtcpforwarding": "no",
         "permittunnel": "no",
