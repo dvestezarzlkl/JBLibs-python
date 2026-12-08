@@ -183,6 +183,7 @@ class EffectiveSftpValidationTests(unittest.TestCase):
             "forcecommand internal-sftp",
             "chrootdirectory /home_sftp_users/alice/__sftp__",
             "passwordauthentication no",
+            "authenticationmethods publickey",
             "authorizedkeysfile /home_sftp_users/alice/.ssh/authorized_keys",
             "x11forwarding no",
             "allowtcpforwarding no",
