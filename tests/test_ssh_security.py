@@ -98,6 +98,7 @@ class SshSecurityAuditTests(unittest.TestCase):
             "pubkeyauthentication yes",
             "kbdinteractiveauthentication yes",
             "authenticationmethods publickey,keyboard-interactive",
+            "usepam yes",
         ])
         with patch.object(sec, "_run", return_value=SimpleNamespace(returncode=0, stdout=output, stderr="")) as run:
             state = sec.sshd_effective("root", address="10.8.0.5")
@@ -105,6 +106,7 @@ class SshSecurityAuditTests(unittest.TestCase):
         self.assertEqual(state.password_authentication, "no")
         self.assertEqual(state.pubkey_authentication, "yes")
         self.assertEqual(state.authentication_methods, "publickey,keyboard-interactive")
+        self.assertEqual(state.use_pam, "yes")
         run.assert_called_once_with([
             "sshd", "-T", "-C", "user=root,host=localhost,addr=10.8.0.5"
         ])
