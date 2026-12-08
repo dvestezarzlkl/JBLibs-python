@@ -95,6 +95,62 @@ class SharedSshdConfigTests(unittest.TestCase):
                 paths.main.read_text(encoding="utf-8"),
             )
 
+    def test_independent_legacy_managed_blocks_are_not_nested_or_removed_together(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            paths = self._paths(tmp)
+            old_sftp = (
+                "# BEGIN SysApps SFTP user: ftp\n"
+                "Match User ftp\n    PasswordAuthentication no\n"
+                "# END SysApps SFTP user: ftp\n"
+            )
+            paths.main.write_text("Port 22\n" + old_sftp, encoding="utf-8")
+            alice = "Match User alice\n    PasswordAuthentication no\n"
+            bob = "Match User bob\n    PubkeyAuthentication yes\n"
+            for user, content in (("alice", alice), ("bob", bob)):
+                apply_managed_config(
+                    "user-access:" + user, "00-" + user + ".conf", content,
+                    paths=paths, runner=self._ok_runner,
+                )
+            text = paths.main.read_text(encoding="utf-8")
+            self.assertIn(old_sftp, text)
+            self.assertLess(
+                text.index("# END SysApps managed SSHD: user-access:bob"),
+                text.index("# BEGIN SysApps managed SSHD: user-access:alice"),
+            )
+            for user, content in (("alice", alice), ("bob", bob)):
+                self.assertTrue(managed_config_matches(
+                    "user-access:" + user, "00-" + user + ".conf", content,
+                    paths=paths, runner=self._ok_runner,
+                ))
+            remove_managed_config(
+                "user-access:alice", "00-alice.conf", paths=paths,
+                runner=self._ok_runner,
+            )
+            remaining = paths.main.read_text(encoding="utf-8")
+            self.assertIn(old_sftp, remaining)
+            self.assertIn(bob, remaining)
+            self.assertNotIn("user-access:alice", remaining)
+
+    def test_nested_managed_marker_is_rejected_without_mutating_main(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            paths = self._paths(tmp)
+            original = (
+                "Port 22\n"
+                "# BEGIN SysApps managed SSHD: sftp:ftp\n"
+                "# BEGIN SysApps managed SSHD: user-access:alice\n"
+                "Match User alice\n    PasswordAuthentication no\n"
+                "# END SysApps managed SSHD: user-access:alice\n"
+                "Match User ftp\n    PasswordAuthentication no\n"
+                "# END SysApps managed SSHD: sftp:ftp\n"
+            )
+            paths.main.write_text(original, encoding="utf-8")
+            with self.assertRaisesRegex(SshdConfigError, "Nested SysApps"):
+                remove_managed_config(
+                    "sftp:ftp", "sftp-ftp.conf", paths=paths,
+                    runner=self._ok_runner,
+                )
+            self.assertEqual(paths.main.read_text(encoding="utf-8"), original)
+
     def test_backend_migrates_managed_main_block_to_dropin_when_include_becomes_active(self):
         with tempfile.TemporaryDirectory() as tmp:
             paths = self._paths(tmp)

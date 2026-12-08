@@ -264,6 +264,13 @@ def _remove_marker_pair(content: str, begin: str, end: str, label: str) -> str:
         return content
     if len(starts) != 1 or len(ends) != 1 or ends[0] < starts[0]:
         raise SshdConfigError(f"Malformed SysApps sshd block: {label}")
+    # Refuse to remove a malformed block containing another managed policy.
+    for raw in lines[starts[0] + 1 : ends[0]]:
+        if raw.strip().startswith((
+            "# BEGIN SysApps managed SSHD:", "# END SysApps managed SSHD:",
+            "# BEGIN SysApps SFTP user:", "# END SysApps SFTP user:",
+        )):
+            raise SshdConfigError(f"Nested SysApps sshd block: {label}")
     del lines[starts[0] : ends[0] + 1]
     return "".join(lines)
 
@@ -287,6 +294,12 @@ def _remove_managed_main_block(
 
 def _first_match_line(lines: list[str]) -> int:
     for idx, raw in enumerate(lines):
+        # Insert before the complete existing managed block, not between its
+        # BEGIN marker and its first Match directive.
+        if raw.strip().startswith((
+            "# BEGIN SysApps managed SSHD:", "# BEGIN SysApps SFTP user:",
+        )):
+            return idx
         try:
             fields = shlex.split(raw, comments=True, posix=True)
         except ValueError as exc:
@@ -486,15 +499,18 @@ def managed_config_matches(
             return False
 
     if backend == BACKEND_MAIN:
-        if dropin_path.exists():
+        if dropin_path.exists() or not has_managed_main:
             return False
-        expected_main = _render_managed_main(
-            cleaned_main,
-            identity,
-            managed_content,
-            legacy_markers,
-        )
-        return main_content == expected_main
+        begin, end = _markers(identity)
+        primary_cleaned = _remove_marker_pair(main_content, begin, end, identity)
+        if primary_cleaned == main_content or primary_cleaned != cleaned_main:
+            return False
+        # Other independent managed policies may precede this block. Compare
+        # the complete owned fragment instead of moving it to the front.
+        lines = main_content.splitlines(keepends=True)
+        start = next(idx for idx, raw in enumerate(lines) if raw.strip() == begin)
+        stop = next(idx for idx, raw in enumerate(lines) if raw.strip() == end)
+        return "".join(lines[start + 1 : stop]) == expected_content
 
     return False
 
