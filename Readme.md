@@ -2,7 +2,7 @@
 
 Soubor pomocných knihoven pro python, changelog viz git změny
 
-v1.2.45
+v1.2.46
 
 ## SFTP / Samba remount recovery
 
@@ -13,6 +13,8 @@ Samba konfigurace se před reload/restart ověřuje přes `testparm -s`. Pokud p
 Sdílený modul `sshd_config.py` volí backend podle skutečně aktivní a přes `sshd -t` platné konfigurace. Pokud hlavní `sshd_config` globálně načítá `sshd_config.d/*.conf`, SysApps používá výhradně samostatné drop-iny. Pokud aktivní Include chybí, používá legacy fallback: jednoznačně označený `# BEGIN/END SysApps managed SSHD: <id>` blok v hlavním `sshd_config`, vložený před první `Match`. Jakmile se Include stane aktivní, další Apply blok z main configu odstraní a policy přesune do drop-inu. Tím nové systémy neztrácejí modulární konfiguraci a starší instalace bez aktivního Include (např. OpenSSH 7.6 / Ubuntu 18.04) zůstávají kompatibilní.
 
 Backend také poskytuje transakční snapshot/restore, `sshd -t`, effective `sshd -T -C` a capability detekci názvu keyboard-interactive direktivy (`KbdInteractiveAuthentication` vs. `ChallengeResponseAuthentication`). Pro per-user Match pravidla musí volající použít `match_scope=True`: OpenSSH 7.6 dovoluje první direktivu v Match, druhou pouze globálně. Pokud `sshd -T -C` vypíše oba klíče, rozhoduje efektivní `kbdinteractiveauthentication`, nikoli OR s globální hodnotou `challengeresponseauthentication`. SFTP používá stejnou vrstvu; nevlastní paralelní backend.
+
+Starší SFTP bloky ve formátech `# BEGIN/END SYS_APPS SFTP <user>` a `# BEGIN/END SysApps SFTP user: <user>` jsou rozpoznávány společnou vrstvou. Vnořený aktuální SSH blok je hlášen jako pending; jeho explicitní Apply ho oddělí od vnějšího SFTP bloku. Teprve poté lze SFTP Apply převést starý blok na aktuální formát nebo drop-in. Odstranění vnějšího bloku s vnořenou politikou, křížené, duplicitní a neuzavřené značky jsou odmítnuty. Update sám živý sshd_config nemění.
 
 ## ssh_security
 

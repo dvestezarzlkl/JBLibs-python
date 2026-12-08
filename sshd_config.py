@@ -27,6 +27,8 @@ BACKEND_DROPIN = "dropin"
 BACKEND_MAIN = "main"
 _VALID_ID = re.compile(r"^[A-Za-z0-9._:-]+$")
 _VALID_DROPIN = re.compile(r"^[A-Za-z0-9._-]+\.conf$")
+_LEGACY_SFTP_MARKER_STEMS = ("SysApps SFTP user: ", "SYS_APPS SFTP ")
+_MANAGED_MARKER_STEMS = ("SysApps managed SSHD: ", *_LEGACY_SFTP_MARKER_STEMS)
 _KEYBOARD_DIRECTIVES = (
     "KbdInteractiveAuthentication",
     "ChallengeResponseAuthentication",
@@ -256,6 +258,49 @@ def _markers(policy_id: str) -> tuple[str, str]:
     )
 
 
+def legacy_sftp_markers(user: str) -> tuple[tuple[str, str], ...]:
+    """All supported historical SFTP main-config marker pairs for one user."""
+    name = _safe_policy_id(user)
+    return tuple(
+        (f"# BEGIN {stem}{name}", f"# END {stem}{name}")
+        for stem in _LEGACY_SFTP_MARKER_STEMS
+    )
+
+
+def _managed_marker(raw: str) -> tuple[str, str] | None:
+    line = raw.strip()
+    for kind in ("BEGIN", "END"):
+        prefix = f"# {kind} "
+        if line.startswith(prefix):
+            identity = line[len(prefix):]
+            if identity.startswith(_MANAGED_MARKER_STEMS):
+                return kind, identity
+    return None
+
+
+def _managed_marker_depths(content: str) -> dict[str, int]:
+    """Validate marker pairing, allowing existing nesting for leaf repair."""
+    stack: list[str] = []
+    depths: dict[str, int] = {}
+    for raw in content.splitlines():
+        marker = _managed_marker(raw)
+        if marker is None:
+            continue
+        kind, identity = marker
+        if kind == "BEGIN":
+            if identity in depths:
+                raise SshdConfigError(f"Duplicate SysApps sshd block: {identity}")
+            depths[identity] = len(stack)
+            stack.append(identity)
+        elif not stack or stack[-1] != identity:
+            raise SshdConfigError(f"Mismatched SysApps sshd block: {identity}")
+        else:
+            stack.pop()
+    if stack:
+        raise SshdConfigError(f"Unclosed SysApps sshd block: {stack[-1]}")
+    return depths
+
+
 def _remove_marker_pair(content: str, begin: str, end: str, label: str) -> str:
     lines = content.splitlines(keepends=True)
     starts = [idx for idx, line in enumerate(lines) if line.strip() == begin]
@@ -266,11 +311,11 @@ def _remove_marker_pair(content: str, begin: str, end: str, label: str) -> str:
         raise SshdConfigError(f"Malformed SysApps sshd block: {label}")
     # Refuse to remove a malformed block containing another managed policy.
     for raw in lines[starts[0] + 1 : ends[0]]:
-        if raw.strip().startswith((
-            "# BEGIN SysApps managed SSHD:", "# END SysApps managed SSHD:",
-            "# BEGIN SysApps SFTP user:", "# END SysApps SFTP user:",
-        )):
-            raise SshdConfigError(f"Nested SysApps sshd block: {label}")
+        if _managed_marker(raw) is not None:
+            raise SshdConfigError(
+                f"Nested SysApps sshd block: {label}. "
+                "Apply the enclosed policy first to separate the blocks."
+            )
     del lines[starts[0] : ends[0] + 1]
     return "".join(lines)
 
@@ -280,6 +325,7 @@ def _remove_managed_main_block(
     policy_id: str,
     legacy_markers: tuple[tuple[str, str], ...] = (),
 ) -> str:
+    _managed_marker_depths(content)
     begin, end = _markers(policy_id)
     cleaned = _remove_marker_pair(content, begin, end, policy_id)
     for index, (legacy_begin, legacy_end) in enumerate(legacy_markers):
@@ -296,9 +342,8 @@ def _first_match_line(lines: list[str]) -> int:
     for idx, raw in enumerate(lines):
         # Insert before the complete existing managed block, not between its
         # BEGIN marker and its first Match directive.
-        if raw.strip().startswith((
-            "# BEGIN SysApps managed SSHD:", "# BEGIN SysApps SFTP user:",
-        )):
+        marker = _managed_marker(raw)
+        if marker is not None and marker[0] == "BEGIN":
             return idx
         try:
             fields = shlex.split(raw, comments=True, posix=True)
@@ -504,6 +549,11 @@ def managed_config_matches(
         begin, end = _markers(identity)
         primary_cleaned = _remove_marker_pair(main_content, begin, end, identity)
         if primary_cleaned == main_content or primary_cleaned != cleaned_main:
+            return False
+        # A previously inserted leaf inside another managed block is pending
+        # even if its payload matches. Explicit Apply removes only that leaf
+        # and inserts it before the complete outer block.
+        if _managed_marker_depths(main_content).get(begin[len("# BEGIN "):], 0):
             return False
         # Other independent managed policies may precede this block. Compare
         # the complete owned fragment instead of moving it to the front.
