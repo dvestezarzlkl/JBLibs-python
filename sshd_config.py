@@ -443,6 +443,62 @@ def remove_managed_config(
         raise
 
 
+def managed_config_matches(
+    policy_id: str,
+    dropin_name: str,
+    managed_content: str | None,
+    *,
+    paths: SshdConfigPaths = SshdConfigPaths(),
+    runner: Runner = _default_runner,
+    legacy_markers: tuple[tuple[str, str], ...] = (),
+) -> bool:
+    """Return whether the active backend contains exactly the requested state.
+
+    managed_content=None means the policy must be absent from both backends.
+    Legacy main-config marker pairs count as stale managed state and therefore
+    make the result False until an explicit Apply/Remove migrates them away.
+    """
+    identity = _safe_policy_id(policy_id)
+    filename = _safe_dropin_name(dropin_name)
+    backend = detect_sshd_config_backend(paths=paths, runner=runner)
+    dropin_path = paths.dropin_dir / filename
+    main_content = _read_text(paths.main)
+
+    cleaned_main = _remove_managed_main_block(
+        main_content,
+        identity,
+        legacy_markers,
+    )
+    has_managed_main = cleaned_main != main_content
+
+    if managed_content is None:
+        return not has_managed_main and not dropin_path.exists()
+
+    expected_content = managed_content.rstrip() + "\n"
+    if backend == BACKEND_DROPIN:
+        if has_managed_main:
+            return False
+        if not dropin_path.is_file() or dropin_path.is_symlink():
+            return False
+        try:
+            return dropin_path.read_text(encoding="utf-8") == expected_content
+        except (OSError, UnicodeError):
+            return False
+
+    if backend == BACKEND_MAIN:
+        if dropin_path.exists():
+            return False
+        expected_main = _render_managed_main(
+            cleaned_main,
+            identity,
+            managed_content,
+            legacy_markers,
+        )
+        return main_content == expected_main
+
+    return False
+
+
 def effective_sshd_values(
     user: str,
     address: str,
