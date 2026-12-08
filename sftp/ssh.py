@@ -2,6 +2,7 @@ import logging
 from dataclasses import dataclass
 import fnmatch
 import os
+from pathlib import Path
 import pwd
 import re
 import shlex
@@ -291,7 +292,7 @@ def __write_sshd_config(user, jail)-> str|None:
     if ssh_dir is None:
         log.error(f" < Failed to ensure .ssh directory for user {user}.")
         return None
-    auth_key = os.path.join(ssh_dir, ".ssh") if False else os.path.join(ssh_dir, "authorized_keys")
+    auth_key = os.path.join(ssh_dir, "authorized_keys")
     content = TPL.format(user=user, jail=jail, authKey=auth_key)
 
     mutation = None
