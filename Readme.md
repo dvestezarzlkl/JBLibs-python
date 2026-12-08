@@ -2,15 +2,17 @@
 
 Soubor pomocných knihoven pro python, changelog viz git změny
 
-v1.2.43
+v1.2.44
 
 ## SFTP / Samba remount recovery
 
 Samba konfigurace se před reload/restart ověřuje přes `testparm -s`. Pokud po běžném `reload smbd + smbcontrol close-share` skutečný managed CIFS remount stále selže, provede se právě jeden plný restart `smbd` a znovu se připojí jen dosud nenamountované dotčené targety. Moderní systémy tedy zůstávají na šetrném reloadu, starší Samba dostává recovery až po reálném selhání remountu.
 
-## SFTP / sshd compatibility
+## SSHD managed configuration / SFTP compatibility
 
-SFTP jail konfigurace volí backend podle skutečné aktivní konfigurace sshd. Pokud hlavní `sshd_config` globálně načítá `sshd_config.d`, používá per-user drop-in; jinak spravuje označený blok přímo v hlavním `sshd_config`. Změny jsou transakční, ověřené přes `sshd -t` a per-user `sshd -T -C`, s rollbackem při chybě. Tím fungují i starší instalace bez aktivního drop-in Include (např. OpenSSH 7.6 / Ubuntu 18.04) bez distro-specific větvení.
+Sdílený modul `sshd_config.py` volí backend podle skutečně aktivní a přes `sshd -t` platné konfigurace. Pokud hlavní `sshd_config` globálně načítá `sshd_config.d/*.conf`, SysApps používá výhradně samostatné drop-iny. Pokud aktivní Include chybí, používá legacy fallback: jednoznačně označený `# BEGIN/END SysApps managed SSHD: <id>` blok v hlavním `sshd_config`, vložený před první `Match`. Jakmile se Include stane aktivní, další Apply blok z main configu odstraní a policy přesune do drop-inu. Tím nové systémy neztrácejí modulární konfiguraci a starší instalace bez aktivního Include (např. OpenSSH 7.6 / Ubuntu 18.04) zůstávají kompatibilní.
+
+Backend také poskytuje transakční snapshot/restore, `sshd -t`, effective `sshd -T -C` a capability detekci názvu keyboard-interactive direktivy (`KbdInteractiveAuthentication` vs. `ChallengeResponseAuthentication`). SFTP používá stejnou vrstvu; nevlastní paralelní backend.
 
 ## ssh_security
 
