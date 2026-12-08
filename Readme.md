@@ -2,7 +2,11 @@
 
 Soubor pomocných knihoven pro python, changelog viz git změny
 
-v1.2.49
+v1.2.50
+
+## SSH port resolver
+
+`ssh_security.get_ssh_ports()` reads the effective global SSHD configuration through read-only `sshd -T` and returns validated configured listen ports. `get_ssh_port()` returns the primary port. Consumers should reuse this resolver for UI/status and command generation instead of duplicating SSH port detection.
 
 ## SSH locked-password audit
 

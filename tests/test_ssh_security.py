@@ -154,6 +154,41 @@ class SshSecurityAuditTests(unittest.TestCase):
         self.assertIsNone(state.has_password)
         self.assertTrue(state.locked)
 
+    def test_get_ssh_ports_parses_effective_sshd_ports(self):
+        output = "\n".join([
+            "port 22",
+            "port 2222",
+            "port 22",
+            "addressfamily any",
+        ])
+        with patch.object(
+            sec,
+            "_run",
+            return_value=SimpleNamespace(
+                returncode=0,
+                stdout=output,
+                stderr="",
+            ),
+        ) as run:
+            self.assertEqual(sec.get_ssh_ports(), (22, 2222))
+            self.assertEqual(sec.get_ssh_port(), 22)
+
+        self.assertEqual(run.call_count, 2)
+        run.assert_called_with(["sshd", "-T"])
+
+    def test_get_ssh_ports_fails_closed_when_sshd_probe_fails(self):
+        with patch.object(
+            sec,
+            "_run",
+            return_value=SimpleNamespace(
+                returncode=1,
+                stdout="",
+                stderr="bad config",
+            ),
+        ):
+            self.assertEqual(sec.get_ssh_ports(), ())
+            self.assertIsNone(sec.get_ssh_port())
+
     def test_sshd_effective_parses_security_fields(self):
         output = "\n".join([
             "permitrootlogin prohibit-password",
