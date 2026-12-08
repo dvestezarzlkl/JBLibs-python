@@ -58,8 +58,8 @@
     },
     {
       "path": ".github/workflows/test-sftp-rw-reconcile.yml",
-      "old": "assert v == \\\"1.2.47\\\"",
-      "new": "assert v == \\\"1.2.48\\\"",
+      "old": "assert v == \"1.2.47\"",
+      "new": "assert v == \"1.2.48\"",
       "expected": 1
     }
   ]
