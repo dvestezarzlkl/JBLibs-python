@@ -43,14 +43,102 @@ class AckResult:
     authenticated_user: str = ""
 
 
-def current_session_info(
-    env: Mapping[str, str] | None = None,
-) -> SessionInfo:
-    source = os.environ if env is None else env
+def _session_info_from_mapping(source: Mapping[str, str]) -> SessionInfo:
     return SessionInfo(
         ssh_connection=str(source.get("SSH_CONNECTION", "")).strip(),
         ssh_tty=str(source.get("SSH_TTY", "")).strip(),
     )
+
+
+def _read_proc_parent_pid(pid: int) -> int:
+    try:
+        for line in Path(f"/proc/{pid}/status").read_text(
+            encoding="utf-8",
+            errors="replace",
+        ).splitlines():
+            if line.startswith("PPid:"):
+                return int(line.split(":", 1)[1].strip())
+    except (OSError, ValueError):
+        return 0
+    return 0
+
+
+def _read_proc_name(pid: int) -> str:
+    try:
+        return Path(f"/proc/{pid}/comm").read_text(
+            encoding="utf-8",
+            errors="replace",
+        ).strip()
+    except OSError:
+        return ""
+
+
+def _read_proc_environ(pid: int) -> dict[str, str]:
+    try:
+        raw = Path(f"/proc/{pid}/environ").read_bytes()
+    except OSError:
+        return {}
+
+    result: dict[str, str] = {}
+    for item in raw.split(b"\0"):
+        if not item or b"=" not in item:
+            continue
+        key_raw, value_raw = item.split(b"=", 1)
+        try:
+            key = key_raw.decode("utf-8")
+            value = value_raw.decode("utf-8")
+        except UnicodeDecodeError:
+            continue
+        result[key] = value
+    return result
+
+
+def _recover_ssh_session_from_proc(
+    *,
+    start_pid: int | None = None,
+    max_depth: int = 32,
+) -> SessionInfo:
+    """Recover SSH metadata lost across sudo from the real process ancestry.
+
+    The first ancestor carrying SSH_CONNECTION is only accepted after the same
+    process chain reaches an actual sshd/sshd-session ancestor.  This keeps the
+    fallback tied to a real SSH transport instead of trusting an arbitrary
+    locally injected environment variable.
+    """
+    pid = os.getpid() if start_pid is None else int(start_pid)
+    candidate = SessionInfo()
+    saw_sshd = False
+    seen: set[int] = set()
+
+    for _ in range(max_depth):
+        if pid <= 1 or pid in seen:
+            break
+        seen.add(pid)
+
+        name = _read_proc_name(pid)
+        if name == "sshd" or name.startswith("sshd-session"):
+            saw_sshd = True
+
+        info = _session_info_from_mapping(_read_proc_environ(pid))
+        if not candidate.ssh_connection and info.ssh_connection:
+            candidate = info
+
+        if saw_sshd and candidate.ssh_connection:
+            return candidate
+
+        pid = _read_proc_parent_pid(pid)
+
+    return SessionInfo()
+
+
+def current_session_info(
+    env: Mapping[str, str] | None = None,
+) -> SessionInfo:
+    source = os.environ if env is None else env
+    direct = _session_info_from_mapping(source)
+    if direct.ssh_connection or env is not None:
+        return direct
+    return _recover_ssh_session_from_proc()
 
 
 def current_authenticated_user(
