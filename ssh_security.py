@@ -53,6 +53,7 @@ class SshEffectiveConfig:
     pubkey_authentication: str = ""
     kbd_interactive_authentication: str = ""
     authentication_methods: str = ""
+    use_pam: str = ""
 
 
 @dataclass(frozen=True)
@@ -334,6 +335,7 @@ def sshd_effective(
         "pubkeyauthentication",
         "kbdinteractiveauthentication",
         "authenticationmethods",
+        "usepam",
     }
     for raw in result.stdout.splitlines():
         key, sep, value = raw.partition(" ")
@@ -346,6 +348,7 @@ def sshd_effective(
         pubkey_authentication=values.get("pubkeyauthentication", ""),
         kbd_interactive_authentication=values.get("kbdinteractiveauthentication", ""),
         authentication_methods=values.get("authenticationmethods", ""),
+        use_pam=values.get("usepam", ""),
     )
 
 
