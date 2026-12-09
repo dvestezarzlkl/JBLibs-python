@@ -423,6 +423,12 @@ def restart_sshd()->bool:
         if not s.start():
             log.error(f" < Failed to start {s.fullName}.")
             return False
+    if not s.running():
+        log.error(f" < {s.fullName} is not running after start/restart.")
+        return False
+    if not validate_sshd_config():
+        log.error(" < sshd configuration failed validation after restart.")
+        return False
     return True
 
 def generate_ssh_ed25519_keypair(comment: str = "default_user") -> Tuple[bool, Tuple[str, str] | str]:

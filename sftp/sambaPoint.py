@@ -29,6 +29,32 @@ class ManagedCIFSTargetNotEmptyError(RuntimeError):
             "refusing to hide underlying data beneath the mount."
         )
 
+
+class ManagedCIFSInvariantError(RuntimeError):
+    """Final managed CIFS configuration does not match the live mount table."""
+    def __init__(
+        self,
+        *,
+        missing:list[tuple[str, str]]|None=None,
+        unexpected:list[tuple[str, str]]|None=None,
+    ):
+        self.missing = tuple(missing or ())
+        self.unexpected = tuple(unexpected or ())
+        parts = []
+        if self.missing:
+            parts.append(
+                "missing=" + ", ".join(f"{source}->{target}" for source, target in self.missing)
+            )
+        if self.unexpected:
+            parts.append(
+                "unexpected=" + ", ".join(f"{source}->{target}" for source, target in self.unexpected)
+            )
+        super().__init__(
+            "Managed CIFS invariant failed"
+            + (": " + "; ".join(parts) if parts else ".")
+        )
+
+
 class smbHelp:    
     toMount:list[str] = []
     requireSambaRestart:bool = False
@@ -40,6 +66,8 @@ class smbHelp:
     """Hloubka vnořené dávky změn; post-processing proběhne až při návratu na nulu."""
     lastError:Exception|None = None
     """Poslední konkrétní chyba nejvyšší Samba/CIFS batch transakce."""
+    lastRecoveryError:Exception|None = None
+    """Sekundární chyba při best-effort obnově dostupnosti po neúspěšné transakci."""
     CIFS_BOOT_DEPENDENCY:str = "x-systemd.requires=smbd.service"
     CIFS_MOUNT_RETRY_COUNT:int = 20
     """Počet opakování transientního CIFS ENOENT po reloadu Samba."""
@@ -720,6 +748,151 @@ class smbHelp:
         return mounts
 
     @staticmethod
+    def getManagedCIFSInvariant(
+        configured_mounts:list[tuple[str, str]]|None=None,
+        mounted_mounts:list[tuple[str, str]]|None=None,
+    )->tuple[list[tuple[str, str]], list[tuple[str, str]]]:
+        """Return (missing, unexpected) for the complete managed CIFS set.
+
+        The exact (source, target) pairs from app-owned /etc/fstab entries are
+        authoritative. A target mounted from another managed source is therefore
+        both missing (expected pair) and unexpected (actual pair); it is never
+        silently over-mounted.
+        """
+        configured = (
+            smbHelp.getConfiguredManagedCIFS()
+            if configured_mounts is None
+            else list(configured_mounts)
+        )
+        mounted = (
+            smbHelp.getMountedManagedCIFS()
+            if mounted_mounts is None
+            else list(mounted_mounts)
+        )
+        configured_set = set(configured)
+        mounted_set = set(mounted)
+        return (
+            sorted(configured_set - mounted_set, key=lambda item: item[1]),
+            sorted(mounted_set - configured_set, key=lambda item: item[1]),
+        )
+
+    @staticmethod
+    def assertManagedCIFSInvariant()->int:
+        """Require every configured managed CIFS pair to be live, with no stale extras."""
+        configured = smbHelp.getConfiguredManagedCIFS()
+        mounted = smbHelp.getMountedManagedCIFS()
+        missing, unexpected = smbHelp.getManagedCIFSInvariant(configured, mounted)
+        if missing or unexpected:
+            raise ManagedCIFSInvariantError(
+                missing=missing,
+                unexpected=unexpected,
+            )
+        log.info(
+            f"Managed CIFS invariant verified: {len(configured)} configured / "
+            f"{len(mounted)} mounted."
+        )
+        return len(configured)
+
+    @staticmethod
+    def waitManagedCIFSInvariant(
+        timeout:float=5.0,
+        interval:float=0.25,
+    )->bool:
+        """Poll the complete invariant so normal boot/systemd mounts may settle first."""
+        deadline = time.time() + max(0.0, timeout)
+        while True:
+            missing, unexpected = smbHelp.getManagedCIFSInvariant()
+            if not missing and not unexpected:
+                return True
+            if unexpected:
+                # A stale/wrong live managed mount is not a readiness race.
+                return False
+            if time.time() >= deadline:
+                return False
+            time.sleep(interval)
+
+    @staticmethod
+    def reconcileAllManagedCIFS(
+        *,
+        allow_samba_restart:bool=True,
+        settle_timeout:float=0.0,
+    )->int:
+        """Restore and verify the complete app-owned managed CIFS set.
+
+        This is the common availability contract for interactive Apply and the
+        post-boot oneshot. It never mounts over non-empty underlying targets and
+        never silently unmounts an unexpected live managed mount.
+        """
+        configured = smbHelp.getConfiguredManagedCIFS()
+        missing, unexpected = smbHelp.getManagedCIFSInvariant(
+            configured,
+            smbHelp.getMountedManagedCIFS(),
+        )
+        if not missing and not unexpected:
+            return len(configured)
+        if unexpected:
+            raise ManagedCIFSInvariantError(
+                missing=missing,
+                unexpected=unexpected,
+            )
+
+        if settle_timeout > 0 and smbHelp.waitManagedCIFSInvariant(
+            timeout=settle_timeout,
+            interval=0.25,
+        ):
+            return smbHelp.assertManagedCIFSInvariant()
+
+        if not validateSambaConfig():
+            raise RuntimeError(
+                "Cannot reconcile managed CIFS mounts: Samba configuration is invalid."
+            )
+        if not smbHelp.waitSambaAlive(10.0, 0.2):
+            if not allow_samba_restart or not restartSambaService():
+                raise RuntimeError(
+                    "Cannot reconcile managed CIFS mounts: Samba is not ready."
+                )
+
+        restart_used = False
+        last_error:Exception|None = None
+        for _ in range(2):
+            configured = smbHelp.getConfiguredManagedCIFS()
+            mounted = smbHelp.getMountedManagedCIFS()
+            missing, unexpected = smbHelp.getManagedCIFSInvariant(
+                configured,
+                mounted,
+            )
+            if not missing and not unexpected:
+                return len(configured)
+            if unexpected:
+                raise ManagedCIFSInvariantError(
+                    missing=missing,
+                    unexpected=unexpected,
+                )
+
+            missing_targets = {target for _, target in missing}
+            smbHelp.prepareConfiguredMountpointDirectories(missing_targets)
+            try:
+                smbHelp.mountConfiguredManagedCIFS(missing)
+                return smbHelp.assertManagedCIFSInvariant()
+            except Exception as exc:
+                last_error = exc
+                if restart_used or not allow_samba_restart:
+                    raise
+                log.warning(
+                    "Global managed CIFS reconcile failed; performing one full "
+                    f"smbd restart before the final retry: {exc}"
+                )
+                if not restartSambaService():
+                    raise RuntimeError(
+                        f"Managed CIFS reconcile failed and smbd restart failed: {exc}"
+                    ) from exc
+                restart_used = True
+
+        if last_error is not None:
+            raise last_error
+        return smbHelp.assertManagedCIFSInvariant()
+
+    @staticmethod
     def getBatchAffectedCIFSTargets(
         mounted_mounts:list[tuple[str, str]],
         configured_mounts:list[tuple[str, str]]
@@ -760,6 +933,13 @@ class smbHelp:
                     stderr=subprocess.PIPE,
                     check=True
                 )
+                if any(
+                    live_target == target
+                    for _, live_target in smbHelp.getMountedManagedCIFS()
+                ):
+                    raise RuntimeError(
+                        f"umount returned success but managed CIFS target is still mounted: {target}"
+                    )
             except subprocess.CalledProcessError as e:
                 stderr = e.stderr.decode().strip() if e.stderr else str(e)
                 raise RuntimeError(f"Failed to unmount managed CIFS mount {target}: {stderr}") from e
@@ -787,6 +967,11 @@ class smbHelp:
                         stderr=subprocess.PIPE,
                         check=True
                     )
+                    if (source, target) not in set(smbHelp.getMountedManagedCIFS()):
+                        raise RuntimeError(
+                            "mount returned success but managed CIFS read-back is missing "
+                            f"{source} on {target}"
+                        )
                     break
                 except subprocess.CalledProcessError as e:
                     stderr = e.stderr.decode(errors="replace").strip() if e.stderr else str(e)
@@ -936,6 +1121,7 @@ class smbHelp:
         takže Apply nového pointu neselže na jejich otevřeném CWD.
         """
         smbHelp.lastError = None
+        smbHelp.lastRecoveryError = None
         pending = smbHelp.requireSambaRestart or bool(smbHelp.toMount) or bool(smbHelp.toRemove)
         try:
             # Even an unchanged Apply skips already-mounted points. Upgrade their
@@ -944,7 +1130,14 @@ class smbHelp:
             if not pending:
                 if migrated and not smbHelp.reloadSystemdDaemon():
                     raise RuntimeError("Failed to reload systemd after CIFS boot dependency migration.")
-                log.info("Samba/CIFS post-processing: no pending mount changes.")
+                smbHelp.reconcileAllManagedCIFS(
+                    allow_samba_restart=True,
+                    settle_timeout=0.0,
+                )
+                log.info(
+                    "Samba/CIFS post-processing: no pending config changes; "
+                    "global managed mount invariant is healthy."
+                )
                 return True
 
             mounted_mounts = smbHelp.getMountedManagedCIFS()
@@ -991,12 +1184,36 @@ class smbHelp:
                 affected_configured_mounts,
                 allow_samba_restart=smbHelp.requireSambaRestart,
             )
-            log.info("Samba/CIFS mountpoint transaction completed successfully.")
+            # A Samba restart/reload can drop loopback CIFS mounts that were not
+            # part of this batch. The transaction is not successful until the
+            # complete final fstab-managed set matches the live mount table.
+            smbHelp.reconcileAllManagedCIFS(
+                allow_samba_restart=True,
+                settle_timeout=0.0,
+            )
+            log.info(
+                "Samba/CIFS mountpoint transaction completed successfully with "
+                "the global managed mount invariant verified."
+            )
             return True
         except Exception as e:
             smbHelp.lastError = e
             log.error(f"Samba/CIFS mountpoint transaction failed: {e}")
             log.exception(e)
+            # Availability recovery is best-effort but safety remains fail-closed:
+            # reconcile refuses non-empty targets and unexpected live mounts.
+            try:
+                smbHelp.reconcileAllManagedCIFS(
+                    allow_samba_restart=True,
+                    settle_timeout=0.0,
+                )
+            except Exception as recovery_error:
+                smbHelp.lastRecoveryError = recovery_error
+                log.critical(
+                    "Managed CIFS availability recovery after failed transaction "
+                    f"also failed: {recovery_error}"
+                )
+                log.exception(recovery_error)
             return False
         finally:
             smbHelp.requireSambaRestart = False
