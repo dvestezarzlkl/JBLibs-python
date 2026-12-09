@@ -2,7 +2,11 @@
 
 Soubor pomocných knihoven pro python, changelog viz git změny
 
-v1.2.51
+v1.2.52
+
+## Managed SFTP CIFS availability invariant
+
+SFTP SambaVault má jeden globální reconcile kontrakt pro runtime Apply i post-boot recovery. Autoritou je přesná množina app-owned CIFS položek ve finálním `/etc/fstab`; úspěch vyžaduje stejnou množinu živých `/proc/mounts`. Chybějící mounty se bezpečně obnoví pouze přes prázdné underlying targety, stav se po každém mount/umount čte zpět a neočekávané/stale managed mounty failují bez tichého přemountování. Apply po úspěchu i po chybě provádí availability reconcile, takže restart Samby nesmí nechat původně unchanged SFTP pointy odpojené.
 
 ## Fresh SSH acknowledgement through sudo
 

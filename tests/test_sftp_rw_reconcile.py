@@ -105,18 +105,26 @@ class SambaBootDependencyTests(unittest.TestCase):
             self.assertEqual(fstab.read_bytes(), expected.encode())
 
     def test_unchanged_apply_migrates_without_mount_or_samba_operations(self):
-        with patch.object(self.help, "migrateManagedCIFSBootDependencies", return_value=True) as migrate, patch.object(self.help, "reloadSystemdDaemon", return_value=True) as reload_systemd, patch.object(self.help, "unmountManagedCIFS") as unmount, patch.object(self.help, "mountConfiguredManagedCIFS") as mount, patch.object(samba_module, "reloadSambaService") as reload_samba:
+        with patch.object(self.help, "migrateManagedCIFSBootDependencies", return_value=True) as migrate, patch.object(self.help, "reloadSystemdDaemon", return_value=True) as reload_systemd, patch.object(self.help, "unmountManagedCIFS") as unmount, patch.object(self.help, "mountConfiguredManagedCIFS") as mount, patch.object(self.help, "reconcileAllManagedCIFS") as reconcile, patch.object(samba_module, "reloadSambaService") as reload_samba:
             self.assertTrue(self.help.finalizeMountpointChanges())
             migrate.assert_called_once_with()
             reload_systemd.assert_called_once_with()
+            reconcile.assert_called_once_with(
+                allow_samba_restart=True,
+                settle_timeout=0.0,
+            )
             unmount.assert_not_called()
             mount.assert_not_called()
             reload_samba.assert_not_called()
 
     def test_repeated_unchanged_apply_does_not_reload(self):
-        with patch.object(self.help, "migrateManagedCIFSBootDependencies", return_value=False), patch.object(self.help, "reloadSystemdDaemon") as reload_systemd:
+        with patch.object(self.help, "migrateManagedCIFSBootDependencies", return_value=False), patch.object(self.help, "reloadSystemdDaemon") as reload_systemd, patch.object(self.help, "reconcileAllManagedCIFS") as reconcile:
             self.assertTrue(self.help.finalizeMountpointChanges())
             reload_systemd.assert_not_called()
+            reconcile.assert_called_once_with(
+                allow_samba_restart=True,
+                settle_timeout=0.0,
+            )
 
 
 class SambaBatchTransactionTests(unittest.TestCase):
@@ -154,9 +162,9 @@ class SambaBatchTransactionTests(unittest.TestCase):
         def cleanup(preserve):
             events.append(("cleanup", set(preserve)))
             return True
-        with patch.object(samba_module.smbHelp, "getMountedManagedCIFS", return_value=mounted), patch.object(samba_module.smbHelp, "getConfiguredManagedCIFS", return_value=configured), patch.object(samba_module.smbHelp, "unmountManagedCIFS", side_effect=lambda mounts, targets: events.append(("unmount", mounts, set(targets)))), patch.object(samba_module.smbHelp, "removeQueuedMountpointDirectories", side_effect=cleanup), patch.object(samba_module.smbHelp, "prepareConfiguredMountpointDirectories", side_effect=lambda targets: events.append(("prepare", set(targets)))), patch.object(samba_module, "reloadSambaService", side_effect=lambda: events.append(("samba", None)) or True), patch.object(samba_module.smbHelp, "closeQueuedSambaShares", side_effect=lambda: events.append(("close", None)) or True), patch.object(samba_module.smbHelp, "reloadSystemdDaemon", side_effect=lambda: events.append(("systemd", None)) or True), patch.object(samba_module.smbHelp, "mountConfiguredManagedCIFS", side_effect=lambda mounts: events.append(("mount", mounts))):
+        with patch.object(samba_module.smbHelp, "getMountedManagedCIFS", return_value=mounted), patch.object(samba_module.smbHelp, "getConfiguredManagedCIFS", return_value=configured), patch.object(samba_module.smbHelp, "unmountManagedCIFS", side_effect=lambda mounts, targets: events.append(("unmount", mounts, set(targets)))), patch.object(samba_module.smbHelp, "removeQueuedMountpointDirectories", side_effect=cleanup), patch.object(samba_module.smbHelp, "prepareConfiguredMountpointDirectories", side_effect=lambda targets: events.append(("prepare", set(targets)))), patch.object(samba_module, "reloadSambaService", side_effect=lambda: events.append(("samba", None)) or True), patch.object(samba_module.smbHelp, "closeQueuedSambaShares", side_effect=lambda: events.append(("close", None)) or True), patch.object(samba_module.smbHelp, "reloadSystemdDaemon", side_effect=lambda: events.append(("systemd", None)) or True), patch.object(samba_module.smbHelp, "mountConfiguredManagedCIFS", side_effect=lambda mounts: events.append(("mount", mounts))), patch.object(samba_module.smbHelp, "reconcileAllManagedCIFS", side_effect=lambda **kwargs: events.append(("global-reconcile", kwargs))):
             self.assertTrue(samba_module.smbHelp.finalizeMountpointChanges())
-        self.assertEqual(events, [("unmount", mounted, {"/jail/alice/docs", "/jail/alice/obsolete"}), ("cleanup", {"/jail/alice/docs"}), ("prepare", {"/jail/alice/docs"}), ("samba", None), ("close", None), ("systemd", None), ("mount", configured)])
+        self.assertEqual(events, [("unmount", mounted, {"/jail/alice/docs", "/jail/alice/obsolete"}), ("cleanup", {"/jail/alice/docs"}), ("prepare", {"/jail/alice/docs"}), ("samba", None), ("close", None), ("systemd", None), ("mount", configured), ("global-reconcile", {"allow_samba_restart": True, "settle_timeout": 0.0})])
 
     def test_finalize_add_mount_keeps_unchanged_mounted_target(self):
         events = []
@@ -171,7 +179,7 @@ class SambaBatchTransactionTests(unittest.TestCase):
         samba_module.smbHelp.requireSambaRestart = True
         samba_module.smbHelp.toMount.append(new_mount[0])
 
-        with patch.object(samba_module.smbHelp, "getMountedManagedCIFS", return_value=mounted), patch.object(samba_module.smbHelp, "getConfiguredManagedCIFS", return_value=configured), patch.object(samba_module.smbHelp, "unmountManagedCIFS", side_effect=lambda mounts, targets: events.append(("unmount", mounts, set(targets)))), patch.object(samba_module.smbHelp, "removeQueuedMountpointDirectories", side_effect=lambda preserve: events.append(("cleanup", set(preserve))) or True), patch.object(samba_module.smbHelp, "prepareConfiguredMountpointDirectories", side_effect=lambda targets: events.append(("prepare", set(targets)))), patch.object(samba_module, "reloadSambaService", side_effect=lambda: events.append(("samba", None)) or True), patch.object(samba_module.smbHelp, "closeQueuedSambaShares", side_effect=lambda: events.append(("close", None)) or True), patch.object(samba_module.smbHelp, "reloadSystemdDaemon", side_effect=lambda: events.append(("systemd", None)) or True), patch.object(samba_module.smbHelp, "mountConfiguredManagedCIFS", side_effect=lambda mounts: events.append(("mount", mounts))):
+        with patch.object(samba_module.smbHelp, "getMountedManagedCIFS", return_value=mounted), patch.object(samba_module.smbHelp, "getConfiguredManagedCIFS", return_value=configured), patch.object(samba_module.smbHelp, "unmountManagedCIFS", side_effect=lambda mounts, targets: events.append(("unmount", mounts, set(targets)))), patch.object(samba_module.smbHelp, "removeQueuedMountpointDirectories", side_effect=lambda preserve: events.append(("cleanup", set(preserve))) or True), patch.object(samba_module.smbHelp, "prepareConfiguredMountpointDirectories", side_effect=lambda targets: events.append(("prepare", set(targets)))), patch.object(samba_module, "reloadSambaService", side_effect=lambda: events.append(("samba", None)) or True), patch.object(samba_module.smbHelp, "closeQueuedSambaShares", side_effect=lambda: events.append(("close", None)) or True), patch.object(samba_module.smbHelp, "reloadSystemdDaemon", side_effect=lambda: events.append(("systemd", None)) or True), patch.object(samba_module.smbHelp, "mountConfiguredManagedCIFS", side_effect=lambda mounts: events.append(("mount", mounts))), patch.object(samba_module.smbHelp, "reconcileAllManagedCIFS", side_effect=lambda **kwargs: events.append(("global-reconcile", kwargs))):
             self.assertTrue(samba_module.smbHelp.finalizeMountpointChanges())
 
         self.assertEqual(events, [
@@ -182,6 +190,7 @@ class SambaBatchTransactionTests(unittest.TestCase):
             ("close", None),
             ("systemd", None),
             ("mount", [new_mount]),
+            ("global-reconcile", {"allow_samba_restart": True, "settle_timeout": 0.0}),
         ])
 
     def test_unmount_managed_cifs_skips_unchanged_target(self):
@@ -213,7 +222,11 @@ class SambaBatchTransactionTests(unittest.TestCase):
         success = subprocess.CompletedProcess(["mount", target], 0, b"", b"")
         with patch.object(samba_module.os.path, "isdir", return_value=True), patch.object(
             samba_module.subprocess, "run", side_effect=[transient, success]
-        ) as run, patch.object(samba_module.time, "sleep") as sleep:
+        ) as run, patch.object(
+            samba_module.smbHelp,
+            "getMountedManagedCIFS",
+            return_value=[(source, target)],
+        ), patch.object(samba_module.time, "sleep") as sleep:
             samba_module.smbHelp.mountConfiguredManagedCIFS([(source, target)])
 
         self.assertEqual(run.call_count, 2)
@@ -234,6 +247,120 @@ class SambaBatchTransactionTests(unittest.TestCase):
                 samba_module.smbHelp.mountConfiguredManagedCIFS([(source, target)])
 
         run.assert_called_once()
+
+    def test_mount_success_requires_live_readback(self):
+        target = "/jail/alice/docs"
+        source = "//127.0.0.1/sftp_mount_alice_docs"
+        success = subprocess.CompletedProcess(["mount", target], 0, b"", b"")
+        with (
+            patch.object(samba_module.os.path, "isdir", return_value=True),
+            patch.object(samba_module.subprocess, "run", return_value=success),
+            patch.object(
+                samba_module.smbHelp,
+                "getMountedManagedCIFS",
+                return_value=[],
+            ),
+        ):
+            with self.assertRaisesRegex(
+                RuntimeError,
+                "mount returned success but managed CIFS read-back is missing",
+            ):
+                samba_module.smbHelp.mountConfiguredManagedCIFS([(source, target)])
+
+    def test_umount_success_requires_live_readback(self):
+        target = "/jail/alice/docs"
+        source = "//127.0.0.1/sftp_mount_alice_docs"
+        proc = subprocess.CompletedProcess(["umount", target], 0, b"", b"")
+        with (
+            patch.object(samba_module.subprocess, "run", return_value=proc),
+            patch.object(
+                samba_module.smbHelp,
+                "getMountedManagedCIFS",
+                return_value=[(source, target)],
+            ),
+        ):
+            with self.assertRaisesRegex(
+                RuntimeError,
+                "umount returned success but managed CIFS target is still mounted",
+            ):
+                samba_module.smbHelp.unmountManagedCIFS(
+                    [(source, target)],
+                    {target},
+                )
+
+    def test_global_reconcile_restores_all_missing_configured_mounts(self):
+        old_mount = (
+            "//127.0.0.1/sftp_mount_existing_docs",
+            "/jail/existing/docs",
+        )
+        new_mount = (
+            "//127.0.0.1/sftp_mount_zavodsky_l_inst",
+            "/jail/zavodsky_l/inst",
+        )
+        configured = [old_mount, new_mount]
+        with (
+            patch.object(
+                samba_module.smbHelp,
+                "getConfiguredManagedCIFS",
+                side_effect=[configured, configured, configured],
+            ),
+            patch.object(
+                samba_module.smbHelp,
+                "getMountedManagedCIFS",
+                side_effect=[[], [], configured],
+            ),
+            patch.object(samba_module, "validateSambaConfig", return_value=True),
+            patch.object(
+                samba_module.smbHelp,
+                "waitSambaAlive",
+                return_value=True,
+            ),
+            patch.object(
+                samba_module.smbHelp,
+                "prepareConfiguredMountpointDirectories",
+            ) as prepare,
+            patch.object(
+                samba_module.smbHelp,
+                "mountConfiguredManagedCIFS",
+            ) as mount,
+        ):
+            count = samba_module.smbHelp.reconcileAllManagedCIFS()
+
+        self.assertEqual(count, 2)
+        prepare.assert_called_once_with(
+            {"/jail/existing/docs", "/jail/zavodsky_l/inst"}
+        )
+        mount.assert_called_once_with(configured)
+
+    def test_global_reconcile_refuses_unexpected_live_managed_mount(self):
+        configured = [
+            ("//127.0.0.1/sftp_mount_alice_docs", "/jail/alice/docs"),
+        ]
+        mounted = [
+            *configured,
+            ("//127.0.0.1/sftp_mount_stale_docs", "/jail/stale/docs"),
+        ]
+        with (
+            patch.object(
+                samba_module.smbHelp,
+                "getConfiguredManagedCIFS",
+                return_value=configured,
+            ),
+            patch.object(
+                samba_module.smbHelp,
+                "getMountedManagedCIFS",
+                return_value=mounted,
+            ),
+            patch.object(
+                samba_module.smbHelp,
+                "mountConfiguredManagedCIFS",
+            ) as mount,
+            patch.object(samba_module, "restartSambaService") as restart,
+        ):
+            with self.assertRaises(samba_module.ManagedCIFSInvariantError):
+                samba_module.smbHelp.reconcileAllManagedCIFS()
+        mount.assert_not_called()
+        restart.assert_not_called()
 
     def test_mount_failure_restarts_samba_once_and_retries_only_missing_targets(self):
         first = ("//127.0.0.1/sftp_mount_alice_docs", "/jail/alice/docs")
@@ -345,7 +472,7 @@ class SambaBatchTransactionTests(unittest.TestCase):
             configured = [("//127.0.0.1/sftp_mount_alice_docs", str(target))]
             samba_module.smbHelp.requireSambaRestart = True
             samba_module.smbHelp.toRemove.append(str(target))
-            with patch.object(samba_module.smbHelp, "getMountedManagedCIFS", return_value=configured), patch.object(samba_module.smbHelp, "getConfiguredManagedCIFS", return_value=configured), patch.object(samba_module.smbHelp, "unmountManagedCIFS"), patch.object(samba_module.smbHelp, "removeQueuedMountpointDirectories", return_value=True):
+            with patch.object(samba_module.smbHelp, "getMountedManagedCIFS", return_value=configured), patch.object(samba_module.smbHelp, "getConfiguredManagedCIFS", return_value=configured), patch.object(samba_module.smbHelp, "unmountManagedCIFS"), patch.object(samba_module.smbHelp, "removeQueuedMountpointDirectories", return_value=True), patch.object(samba_module.smbHelp, "reconcileAllManagedCIFS"):
                 self.assertFalse(samba_module.smbHelp.finalizeMountpointChanges())
             self.assertIsInstance(samba_module.smbHelp.lastError, samba_module.ManagedCIFSTargetNotEmptyError)
             self.assertEqual(samba_module.smbHelp.lastError.target, str(target))
@@ -353,7 +480,7 @@ class SambaBatchTransactionTests(unittest.TestCase):
     def test_close_share_failure_falls_back_to_full_samba_restart(self):
         configured = [("//127.0.0.1/sftp_mount_alice_docs", "/jail/alice/docs")]
         samba_module.smbHelp.requireSambaRestart = True
-        with patch.object(samba_module.smbHelp, "getMountedManagedCIFS", return_value=configured), patch.object(samba_module.smbHelp, "getConfiguredManagedCIFS", return_value=configured), patch.object(samba_module.smbHelp, "unmountManagedCIFS"), patch.object(samba_module.smbHelp, "removeQueuedMountpointDirectories", return_value=True), patch.object(samba_module.smbHelp, "prepareConfiguredMountpointDirectories"), patch.object(samba_module, "reloadSambaService", return_value=True), patch.object(samba_module.smbHelp, "closeQueuedSambaShares", return_value=False), patch.object(samba_module, "restartSambaService", return_value=True) as restart, patch.object(samba_module.smbHelp, "reloadSystemdDaemon", return_value=True), patch.object(samba_module.smbHelp, "mountConfiguredManagedCIFSWithRecovery"):
+        with patch.object(samba_module.smbHelp, "getMountedManagedCIFS", return_value=configured), patch.object(samba_module.smbHelp, "getConfiguredManagedCIFS", return_value=configured), patch.object(samba_module.smbHelp, "unmountManagedCIFS"), patch.object(samba_module.smbHelp, "removeQueuedMountpointDirectories", return_value=True), patch.object(samba_module.smbHelp, "prepareConfiguredMountpointDirectories"), patch.object(samba_module, "reloadSambaService", return_value=True), patch.object(samba_module.smbHelp, "closeQueuedSambaShares", return_value=False), patch.object(samba_module, "restartSambaService", return_value=True) as restart, patch.object(samba_module.smbHelp, "reloadSystemdDaemon", return_value=True), patch.object(samba_module.smbHelp, "mountConfiguredManagedCIFSWithRecovery"), patch.object(samba_module.smbHelp, "reconcileAllManagedCIFS"):
             self.assertTrue(samba_module.smbHelp.finalizeMountpointChanges())
         restart.assert_called_once_with()
 
@@ -371,12 +498,58 @@ class SambaBatchTransactionTests(unittest.TestCase):
             patch.object(samba_module.smbHelp, "closeQueuedSambaShares", return_value=True),
             patch.object(samba_module.smbHelp, "reloadSystemdDaemon", return_value=True),
             patch.object(samba_module.smbHelp, "mountConfiguredManagedCIFSWithRecovery") as mount,
+            patch.object(samba_module.smbHelp, "reconcileAllManagedCIFS") as reconcile,
         ):
             self.assertTrue(samba_module.smbHelp.finalizeMountpointChanges())
         mount.assert_called_once_with(configured, allow_samba_restart=True)
+        reconcile.assert_called_once_with(
+            allow_samba_restart=True,
+            settle_timeout=0.0,
+        )
 
 
 class SambaServiceValidationTests(unittest.TestCase):
+    def test_failed_transaction_attempts_global_availability_recovery(self):
+        samba_module.smbHelp.toRemove.append("/jail/alice/obsolete")
+        primary = RuntimeError("cleanup failed")
+        with (
+            patch.object(
+                samba_module.smbHelp,
+                "migrateManagedCIFSBootDependencies",
+                return_value=False,
+            ),
+            patch.object(
+                samba_module.smbHelp,
+                "getMountedManagedCIFS",
+                return_value=[],
+            ),
+            patch.object(
+                samba_module.smbHelp,
+                "getConfiguredManagedCIFS",
+                return_value=[],
+            ),
+            patch.object(
+                samba_module.smbHelp,
+                "unmountManagedCIFS",
+            ),
+            patch.object(
+                samba_module.smbHelp,
+                "removeQueuedMountpointDirectories",
+                side_effect=primary,
+            ),
+            patch.object(
+                samba_module.smbHelp,
+                "reconcileAllManagedCIFS",
+            ) as reconcile,
+        ):
+            self.assertFalse(samba_module.smbHelp.finalizeMountpointChanges())
+
+        self.assertIs(samba_module.smbHelp.lastError, primary)
+        reconcile.assert_called_once_with(
+            allow_samba_restart=True,
+            settle_timeout=0.0,
+        )
+
     def test_wait_samba_alive_requires_tcp_even_when_systemd_is_active(self):
         proc = types.SimpleNamespace(returncode=0)
         sock = MagicMock()
