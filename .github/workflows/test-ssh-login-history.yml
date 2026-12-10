@@ -1,0 +1,46 @@
+name: Test SSH login history
+
+on:
+  pull_request:
+    paths:
+      - "ssh_login_history.py"
+      - "tests/test_ssh_login_history.py"
+      - "__init__.py"
+      - "Readme.md"
+      - "AGENTS.md"
+      - ".github/workflows/test-ssh-login-history.yml"
+  push:
+    branches:
+      - main
+    paths:
+      - "ssh_login_history.py"
+      - "tests/test_ssh_login_history.py"
+      - "__init__.py"
+      - "Readme.md"
+      - "AGENTS.md"
+      - ".github/workflows/test-ssh-login-history.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.10"
+      - name: Compile
+        run: python -m py_compile ssh_login_history.py tests/test_ssh_login_history.py
+      - name: Run SSH login history tests
+        run: PYTHONPATH=. python -m unittest -v tests.test_ssh_login_history
+      - name: Verify JBLibs version
+        run: |
+          python - <<'PY'
+          from pathlib import Path
+          import re
+          text = Path("__init__.py").read_text(encoding="utf-8")
+          version = re.search(r'^__version__ = "([^"]+)"', text, re.MULTILINE).group(1)
+          assert version == "1.2.56"
+          PY
