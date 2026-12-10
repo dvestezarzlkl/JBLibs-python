@@ -138,7 +138,11 @@ def _parse_iso_timestamp(value: str, *, local_tz) -> datetime | None:
     if not text:
         return None
 
-    # journalctl short-iso may use +HHMM while Python also accepts +HH:MM.
+    # journalctl short-iso on older systemd uses +HHMM. Python 3.10's
+    # fromisoformat is stricter, so normalize that form explicitly.
+    if text.endswith("Z"):
+        text = text[:-1] + "+00:00"
+    text = re.sub(r"([+-]\d{2})(\d{2})$", r"\1:\2", text)
     try:
         parsed = datetime.fromisoformat(text)
     except ValueError:
