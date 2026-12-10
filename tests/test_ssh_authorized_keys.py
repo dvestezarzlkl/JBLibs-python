@@ -6,7 +6,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-import ssh_authorized_keys as keys
+from libs.JBLibs import ssh_authorized_keys as keys
 
 
 class AuthorizedKeysTransactionTests(unittest.TestCase):
