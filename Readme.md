@@ -2,7 +2,13 @@
 
 Soubor pomocných knihoven pro python, changelog viz git změny
 
-v1.2.54
+v1.2.55
+
+## Desired-State Core
+
+`desired_state` provides a reusable, mutation-free desired-state core: strict typed document parsing, all/device/regex target matching, named text/base64/external-reference resources, capability handler registration and deterministic `Plan`/`Change` generation for dry-run/diff consumers. Unknown document fields and unknown capabilities fail closed. The core itself never performs remote shell execution and does not own Hub/database policy.
+
+`desired_state.legacy_v1` preserves the structural part of the historical 2025 `cfg_agent_executor` prototype (`*a`, `**device`, `??/regex/i`, instruction tokens and `__res__` base64 resources) as an explicit legacy parse layer. Legacy opcodes remain opaque until translated by a versioned compatibility mapper; historical ambiguity is not embedded into the new typed core. See `desired_state.md`.
 
 Compatibility: the existing `term.sleep_ms` re-export remains available to terminal consumers even though the key decoder no longer uses it.
 
