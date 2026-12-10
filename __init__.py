@@ -1,5 +1,6 @@
-__version__ = "1.2.54"
+__version__ = "1.2.55"
 
+# 1.2.55: add reusable desired-state parser/model/target/resource/planner core and legacy cfg_agent_executor structural parser
 # 1.2.54: preserve term.sleep_ms compatibility re-export for existing consumers
 
 # 1.2.53: frame one CSI/SS3 terminal key at a time; ignore unsupported escape tokens in c_menu
