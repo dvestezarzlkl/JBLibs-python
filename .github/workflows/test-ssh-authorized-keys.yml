@@ -1,0 +1,53 @@
+name: Test transactional authorized_keys
+
+on:
+  pull_request:
+    paths:
+      - "ssh_authorized_keys.py"
+      - "ssh_security.py"
+      - "tests/test_ssh_authorized_keys.py"
+      - "__init__.py"
+      - "Readme.md"
+      - "AGENTS.md"
+      - ".github/workflows/test-ssh-authorized-keys.yml"
+  push:
+    branches:
+      - main
+    paths:
+      - "ssh_authorized_keys.py"
+      - "ssh_security.py"
+      - "tests/test_ssh_authorized_keys.py"
+      - "__init__.py"
+      - "Readme.md"
+      - "AGENTS.md"
+      - ".github/workflows/test-ssh-authorized-keys.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.10"
+      - name: Prepare package layout
+        run: |
+          mkdir -p /tmp/jblibs-test/libs
+          ln -s "$GITHUB_WORKSPACE" /tmp/jblibs-test/libs/JBLibs
+
+      - name: Compile
+        run: PYTHONPATH=/tmp/jblibs-test python -m py_compile ssh_authorized_keys.py ssh_security.py tests/test_ssh_authorized_keys.py
+      - name: Run authorized_keys tests
+        run: PYTHONPATH=/tmp/jblibs-test python -m unittest -v tests.test_ssh_authorized_keys
+      - name: Verify JBLibs version
+        run: |
+          python - <<'PY'
+          from pathlib import Path
+          import re
+          text = Path("__init__.py").read_text(encoding="utf-8")
+          version = re.search(r'^__version__ = "([^"]+)"', text, re.MULTILINE).group(1)
+          assert version == "1.2.57"
+          PY

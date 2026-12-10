@@ -121,6 +121,14 @@ def _authorized_key_entry(raw: str, line_no: int) -> AuthorizedKeyEntry | None:
     )
 
 
+def parse_authorized_key_line(
+    raw: str,
+    line_no: int = 1,
+) -> AuthorizedKeyEntry | None:
+    """Parse one public authorized_keys line without reading or mutating files."""
+    return _authorized_key_entry(raw, line_no)
+
+
 def list_authorized_keys(username: str) -> tuple[AuthorizedKeyEntry, ...]:
     """Read the effective authorized_keys file without changing it."""
     try:
