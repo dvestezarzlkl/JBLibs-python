@@ -224,7 +224,12 @@ def ensure_authorized_keys(
     _ensure_ssh_dir(entry, ssh_dir)
     existed, raw, current_mode, current_uid, current_gid = _safe_read_file(path)
 
-    existing_lines = raw.decode("utf-8", "strict").splitlines()
+    try:
+        existing_lines = raw.decode("utf-8", "strict").splitlines()
+    except UnicodeDecodeError as exc:
+        raise AuthorizedKeysError(
+            f"authorized_keys is not valid UTF-8: {path}"
+        ) from exc
     existing_keys = {
         parsed.line
         for parsed in (
