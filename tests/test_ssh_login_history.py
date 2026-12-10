@@ -25,6 +25,14 @@ class SshLoginHistoryParserTests(unittest.TestCase):
         self.assertEqual(event.result, "accepted")
         self.assertEqual(event.backend, "journal")
 
+    def test_parse_journal_utc_z_timestamp(self):
+        event = history.parse_journal_line(
+            "2026-12-10T11:41:04Z host sshd[123]: "
+            "Accepted password for alice from 192.0.2.20 port 2222 ssh2"
+        )
+        self.assertIsNotNone(event)
+        self.assertEqual(event.timestamp.utcoffset().total_seconds(), 0)
+
     def test_parse_keyboard_interactive_ipv6(self):
         event = history.parse_journal_line(
             "2026-12-10T12:41:04+01:00 host sshd[123]: "
