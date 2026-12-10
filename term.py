@@ -3,7 +3,6 @@ import os
 import sys
 import termios
 import time
-from .helper import sleep_ms
 from typing import Union
 import re
 
@@ -120,19 +119,62 @@ def getK(timeout: float = None) -> Union[str, None]:
             - False: pokud timeout
             - None: pokud chyba
     """
-    r = None
-    start_time = time.time()
-    while not r:
-        time.sleep(0.01)
-        if timeout and (time.time() - start_time) > timeout:
-            r = False
-            break
-        if not r is False:
-            r = os.read(sys.stdin.fileno(), 1)
-    
-    if isinstance(r, bytes):
-        return r.decode('utf-8',errors='ignore')
-    return r
+    # Read a byte already queued by the TTY immediately. Only sleep when
+    # there is no data, and measure the timeout using a monotonic clock.
+    deadline = time.monotonic() + timeout if timeout else None
+    while True:
+        r = os.read(sys.stdin.fileno(), 1)
+        if r:
+            return r.decode("utf-8", errors="ignore")
+        if deadline is not None:
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                return False
+            time.sleep(min(0.01, remaining))
+        else:
+            time.sleep(0.01)
+
+
+_ESCAPE_SEQUENCE_TIMEOUT = 0.35
+_ESCAPE_SEQUENCE_MAX_BYTES = 64
+
+
+def _read_escape_sequence() -> str:
+    """Read exactly one terminal key after ESC, without consuming the next key.
+
+    CSI and SS3 end at their ANSI final byte, not at an idle timeout.
+    An incomplete sequence is never returned as a standalone ESC.
+    """
+    sequence = "\x1b"
+    restarted = False
+    for _ in range(_ESCAPE_SEQUENCE_MAX_BYTES):
+        part = getK(_ESCAPE_SEQUENCE_TIMEOUT)
+        if not part:
+            # After a malformed prefix followed by another ESC, fail safe:
+            # do not accidentally turn a truncated special key into Back.
+            return "\x1b\x1b" if restarted and sequence == "\x1b" else sequence
+        if part == "\x1b":
+            # Resynchronize on a new sequence rather than consuming its tail
+            # as part of the malformed previous one.
+            sequence = part
+            restarted = True
+            continue
+        sequence += part
+        if len(sequence) == 2:
+            if part in ("[", "O"):
+                continue
+            # Alt/Meta or another unsupported ESC combination.
+            return sequence
+        if "\x40" <= part <= "\x7e":
+            if len(sequence) == 3 and sequence[1] == "O" and part in "ABCD":
+                # Application cursor mode uses SS3; keep the public arrow
+                # key contract identical to normal CSI cursor mode.
+                return "\x1b[" + part
+            return sequence
+        if not "\x20" <= part <= "\x3f":
+            return sequence
+    return "\x1b\x1b" if sequence == "\x1b" else sequence
+
 
 def getKey(
     forKeys: str = '',
@@ -169,64 +211,38 @@ def getKey(
 
     """
     forKeys = str(forKeys).lower()
-    w = 0.1
-    
+
     set_nonBlocking_terminal_input()
-    ch = None
     try:
-        first=True
         while True:
-            if first:
-                first=False
-            else:
-                sleep_ms(50)
-            ch = getK()
-            if ch is None:
+            key = getK()
+            if not key:
                 continue
-            # Detect escape sequences for arrow keys
-            if ch == '\x1b':  # ESC character, max 4 char
-                ch_x = getK(w)
-                if ch_x:
-                    # max další 3 znaky
-                    ch += ch_x
-                    for _ in range(3):
-                        ch_x = getK(w)
-                        if ch_x:
-                            ch += ch_x
-                        else:
-                            break
-                    break
-                else:
+            if key == "\x1b":
+                key = _read_escape_sequence()
+                if key == "\x1b":
                     if ESC_isExit:
-                        ch = False
-                        break
-                    else:
-                        continue
+                        return False
+                    continue
+                # A filtered yes/no prompt must not accept arrows, Alt
+                # combinations or fragments as an ordinary answer.
+                if forKeys:
+                    continue
+                return key
 
-            k = ch
-            ch = ch.strip().lower()
-
-            # Kontrola pro ukončovací klávesy pomocí match-case
-            match ch:
-                case 'q' if q_isExit:
-                    ch = False
-                    break
-                case '\n' | '\r' if ENTER_isExit:
-                    ch = True
-                    break
-
-            # Kontrola pro ostatní klávesy
+            if key in ("\n", "\r") and ENTER_isExit:
+                return True
+            normalized = key.strip().lower()
+            if normalized == "q" and q_isExit:
+                return False
             if forKeys:
-                if ch in forKeys:
-                    break
+                if normalized and normalized in forKeys:
+                    return normalized
             else:
-                ch = k
-                break
+                return key
     finally:
         reset_and_restore_terminal()
-    if isinstance(ch, bytes):
-        return ch.decode('utf-8')
-    return ch
+
 
 def reset()->None:
     """ Provede reset terminálu, pokud je to možné

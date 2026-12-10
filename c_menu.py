@@ -1643,6 +1643,12 @@ class c_menu:
                     log.error(f" Exception on regKeyMap '{xk}'",exc_info=True)
                 continue # čekej na další klávesu
             
+            # Registered special keys were dispatched above. Ignore any
+            # remaining escape token (including incomplete sequences) rather
+            # than treating its ESC prefix as a shortcut and clearing selection.
+            if not xk or xc.startswith("\x1b"):
+                continue
+
             if not xk in ['\r','\n']:
                 # pokud není RETURN tak přidej znak a vymaž old položku 
                 # a najde položku k aktuální volbě
