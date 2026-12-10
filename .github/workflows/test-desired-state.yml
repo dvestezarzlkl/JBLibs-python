@@ -1,0 +1,43 @@
+name: Test desired-state core
+
+on:
+  pull_request:
+    paths:
+      - "desired_state/**"
+      - "tests/test_desired_state.py"
+      - "desired_state.md"
+      - "__init__.py"
+      - "Readme.md"
+      - ".github/workflows/test-desired-state.yml"
+  push:
+    branches:
+      - main
+    paths:
+      - "desired_state/**"
+      - "tests/test_desired_state.py"
+      - "desired_state.md"
+      - "__init__.py"
+      - "Readme.md"
+      - ".github/workflows/test-desired-state.yml"
+
+jobs:
+  desired-state:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.10"
+      - name: Compile desired-state package
+        run: python -m compileall -q desired_state
+      - name: Run desired-state tests
+        run: PYTHONPATH=. python -m unittest -v tests.test_desired_state
+      - name: Verify JBLibs version
+        run: |
+          python - <<'PY'
+          from pathlib import Path
+          import re
+          init = Path("__init__.py").read_text(encoding="utf-8")
+          version = re.search(r'^__version__ = "([^"]+)"', init, re.MULTILINE).group(1)
+          assert version == "1.2.55"
+          PY
