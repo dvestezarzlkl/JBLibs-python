@@ -292,5 +292,31 @@ class CMenuSpecialKeyTests(unittest.TestCase):
         menu.onExitMenu.assert_called_once_with()
 
 
+    def test_registered_function_key_still_receives_selected_item(self):
+        menu = c_menu_module.c_menu(menu=[
+            c_menu_module.c_menu_item("First", "1", lambda item: None),
+            c_menu_module.c_menu_item("Second", "2", lambda item: None),
+        ], quitEnable=False)
+        handler = Mock(return_value=None)
+        menu.keyBind("\x1bOQ", handler)
+
+        def refresh(*args):
+            if menu._selectedItem is None:
+                menu.nextItem()
+            return True
+
+        with (
+            patch.object(menu, "run_refresh", side_effect=refresh),
+            patch.object(c_menu_module, "getKey", side_effect=[
+                "\x1b[B", "\x1bOQ", False
+            ]),
+            patch.object(c_menu_module, "sleep"),
+            patch.object(c_menu_module, "cls"),
+        ):
+            menu.run()
+        handler.assert_called_once()
+        self.assertEqual(handler.call_args.args[0].choice, "2")
+
+
 if __name__ == "__main__":
     unittest.main()
