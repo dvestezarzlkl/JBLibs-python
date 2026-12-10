@@ -2,7 +2,9 @@
 
 Soubor pomocných knihoven pro python, changelog viz git změny
 
-v1.2.53
+v1.2.54
+
+Compatibility: the existing `term.sleep_ms` re-export remains available to terminal consumers even though the key decoder no longer uses it.
 
 ## Terminal key framing
 

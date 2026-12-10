@@ -198,6 +198,10 @@ class TerminalKeyFramingTests(unittest.TestCase):
             ["y"],
         )
 
+    def test_sleep_ms_is_preserved_as_public_compatibility_export(self):
+        helper_module = importlib.import_module(f"{PACKAGE_NAME}.helper")
+        self.assertIs(term_module.sleep_ms, helper_module.sleep_ms)
+
     def test_enter_and_explicit_escape_contract(self):
         self.assertEqual(self.read_keys(["\r"], 1, ENTER_isExit=True), [True])
         self.assertEqual(self.read_keys(["Q"], 1, q_isExit=True), [False])
