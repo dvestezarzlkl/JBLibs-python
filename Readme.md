@@ -2,7 +2,13 @@
 
 Soubor pomocných knihoven pro python, changelog viz git změny
 
-v1.2.56
+v1.2.57
+
+## Transactional authorized_keys
+
+`ssh_authorized_keys` provides a reusable public-key-only mutation boundary for higher-level guarded workflows. It captures a bounded exact `authorized_keys` snapshot, validates and atomically appends requested public-key lines without removing externally managed recovery keys, and can restore the exact previous file state during rollback. `.ssh`/`authorized_keys` symlinks are rejected; output permissions are never broadened. No private-key API exists in this module.
+
+`ssh_security.parse_authorized_key_line()` is the shared read-only parser used to validate one public `authorized_keys` line before mutation.
 
 ## SSH login history
 
