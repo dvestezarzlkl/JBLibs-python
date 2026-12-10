@@ -2,7 +2,11 @@
 
 Soubor pomocných knihoven pro python, changelog viz git změny
 
-v1.2.57
+v1.2.58
+
+## System-user groups
+
+`systemUserManager.get_user_groups()`, `ensure_user_group()` and `remove_user_group()` provide one generic idempotent system-user group boundary for higher-level managers. They validate user/group existence, include the primary group in inspection, use argv-only `usermod`/`gpasswd` mutation, return whether a mutation occurred, and refuse implicit removal of the primary group.
 
 ## Transactional authorized_keys
 

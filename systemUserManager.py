@@ -11,6 +11,95 @@ from typing import Union,List
 
 log = getLogger(__name__)     
 
+class SystemUserGroupError(RuntimeError):
+    """Raised when a system-user group operation cannot be performed safely."""
+
+
+def _system_user_entry(username: str):
+    name = str(username or "").strip()
+    if not name or "/" in name or "\x00" in name:
+        raise SystemUserGroupError(f"Invalid username: {username!r}")
+    try:
+        return pwd.getpwnam(name)
+    except KeyError as exc:
+        raise SystemUserGroupError(f"Unknown system user: {name}") from exc
+
+
+def _system_group_entry(group_name: str):
+    name = str(group_name or "").strip()
+    if not name or "/" in name or "\x00" in name:
+        raise SystemUserGroupError(f"Invalid group name: {group_name!r}")
+    try:
+        return grp.getgrnam(name)
+    except KeyError as exc:
+        raise SystemUserGroupError(f"Unknown system group: {name}") from exc
+
+
+def get_user_groups(username: str) -> tuple[str, ...]:
+    """Return deterministic primary + supplementary group membership."""
+    entry = _system_user_entry(username)
+    names: set[str] = set()
+    try:
+        for group in grp.getgrall():
+            if group.gr_gid == entry.pw_gid or entry.pw_name in group.gr_mem:
+                names.add(group.gr_name)
+    except Exception as exc:
+        raise SystemUserGroupError(
+            f"Cannot inspect groups for {entry.pw_name}: {type(exc).__name__}"
+        ) from exc
+    return tuple(sorted(names))
+
+
+def ensure_user_group(username: str, group_name: str) -> bool:
+    """Ensure one supplementary/primary group membership.
+
+    Returns True only when a mutation was performed.
+    """
+    entry = _system_user_entry(username)
+    group = _system_group_entry(group_name)
+    if group.gr_name in get_user_groups(entry.pw_name):
+        return False
+    try:
+        subprocess.run(
+            ["usermod", "-aG", group.gr_name, entry.pw_name],
+            check=True,
+        )
+    except (OSError, subprocess.CalledProcessError) as exc:
+        raise SystemUserGroupError(
+            f"Cannot add {entry.pw_name} to group {group.gr_name}: "
+            f"{type(exc).__name__}"
+        ) from exc
+    return True
+
+
+def remove_user_group(username: str, group_name: str) -> bool:
+    """Remove one supplementary group membership.
+
+    The primary group is never changed implicitly. Returns True only when a
+    mutation was performed.
+    """
+    entry = _system_user_entry(username)
+    group = _system_group_entry(group_name)
+    if group.gr_gid == entry.pw_gid:
+        raise SystemUserGroupError(
+            f"Refusing to remove primary group {group.gr_name} "
+            f"from {entry.pw_name}."
+        )
+    if group.gr_name not in get_user_groups(entry.pw_name):
+        return False
+    try:
+        subprocess.run(
+            ["gpasswd", "-d", entry.pw_name, group.gr_name],
+            check=True,
+        )
+    except (OSError, subprocess.CalledProcessError) as exc:
+        raise SystemUserGroupError(
+            f"Cannot remove {entry.pw_name} from group {group.gr_name}: "
+            f"{type(exc).__name__}"
+        ) from exc
+    return True
+
+
 class sshMng:
     # kam ukládat per-user ssh policy
     SSHD_D_DIR = "/etc/ssh/sshd_config.d"

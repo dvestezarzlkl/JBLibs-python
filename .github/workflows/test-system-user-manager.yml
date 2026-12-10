@@ -10,6 +10,7 @@ on:
       - "__init__.py"
       - "tests/test_system_user_shell.py"
       - "tests/test_system_user_password.py"
+      - "tests/test_system_user_groups.py"
       - "tests/test_session_ack.py"
       - "tests/test_ssh_security.py"
       - ".github/workflows/test-system-user-manager.yml"
@@ -49,6 +50,6 @@ jobs:
           ln -s "$GITHUB_WORKSPACE" /tmp/jblibs-test/libs/JBLibs
           mkdir -p log
       - name: Compile source and tests
-        run: PYTHONPATH=/tmp/jblibs-test python -m py_compile systemUserManager.py session_ack.py ssh_security.py tests/test_system_user_shell.py tests/test_system_user_password.py tests/test_session_ack.py tests/test_ssh_security.py
+        run: PYTHONPATH=/tmp/jblibs-test python -m py_compile systemUserManager.py session_ack.py ssh_security.py tests/test_system_user_shell.py tests/test_system_user_password.py tests/test_system_user_groups.py tests/test_session_ack.py tests/test_ssh_security.py
       - name: Run SSH system-user tests
-        run: PYTHONPATH=/tmp/jblibs-test python -m unittest -v tests.test_system_user_shell tests.test_system_user_password tests.test_session_ack tests.test_ssh_security
+        run: PYTHONPATH=/tmp/jblibs-test python -m unittest -v tests.test_system_user_shell tests.test_system_user_password tests.test_system_user_groups tests.test_session_ack tests.test_ssh_security
