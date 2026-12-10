@@ -2,7 +2,11 @@
 
 Soubor pomocných knihoven pro python, changelog viz git změny
 
-v1.2.55
+v1.2.56
+
+## SSH login history
+
+`ssh_login_history.get_ssh_login_history()` provides bounded read-only SSH authentication history for one exact username. It prefers `journalctl` (`ssh.service` + `sshd.service`) and fills missing history from `/var/log/auth.log` rotations, including gzip rotations. Returned events contain only normalized timestamp, username, source IP/port, authentication method, accepted/failed result and backend; raw log lines, key fingerprints and credential material are not exposed. Accepted events are the default; failed attempts are opt-in. The parser supports IPv4/IPv6, legacy syslog timestamps and ISO/RFC3339 timestamps for Ubuntu 18-compatible fallback as well as newer journald systems.
 
 ## Desired-State Core
 

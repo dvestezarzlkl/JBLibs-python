@@ -1,5 +1,6 @@
-__version__ = "1.2.55"
+__version__ = "1.2.56"
 
+# 1.2.56: add bounded read-only SSH login history from journalctl with auth.log fallback
 # 1.2.55: add reusable desired-state parser/model/target/resource/planner core and legacy cfg_agent_executor structural parser
 # 1.2.54: preserve term.sleep_ms compatibility re-export for existing consumers
 
