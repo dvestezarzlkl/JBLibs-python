@@ -152,5 +152,145 @@ class CMenuKeyboardInterruptTests(unittest.TestCase):
             self.run_with_mocked_screen(menu, ["a", "\r"])
 
 
+term_module = importlib.import_module(f"{PACKAGE_NAME}.term")
+
+
+class TerminalKeyFramingTests(unittest.TestCase):
+    def read_keys(self, stream, count, **kwargs):
+        with (
+            patch.object(term_module, "set_nonBlocking_terminal_input"),
+            patch.object(term_module, "reset_and_restore_terminal") as restore,
+            patch.object(term_module, "getK", side_effect=stream),
+        ):
+            results = [term_module.getKey(**kwargs) for _ in range(count)]
+        self.assertEqual(restore.call_count, count)
+        return results
+
+    def test_rapid_arrows_are_separate_and_do_not_consume_enter(self):
+        keys = ["\x1b[B"] * 100 + ["\x1b[A", "\r"]
+        self.assertEqual(
+            self.read_keys(list("".join(keys)), len(keys), ESC_isExit=True),
+            keys,
+        )
+
+    def test_application_cursor_mode_and_function_keys(self):
+        stream = "\x1bOB\x1bOA\x1b[15~\x1bOP\x1b[1;5D"
+        self.assertEqual(
+            self.read_keys(list(stream), 5, ESC_isExit=True),
+            ["\x1b[B", "\x1b[A", "\x1b[15~", "\x1bOP", "\x1b[1;5D"],
+        )
+
+    def test_incomplete_sequence_does_not_become_back(self):
+        self.assertEqual(
+            self.read_keys(["\x1b", "[", False, "\x1b", False], 2, ESC_isExit=True),
+            ["\x1b[", False],
+        )
+
+    def test_resynchronizes_after_incomplete_sequence(self):
+        self.assertEqual(
+            self.read_keys(list("\x1b[\x1b[B"), 1, ESC_isExit=True),
+            ["\x1b[B"],
+        )
+
+    def test_filtered_prompt_ignores_escape_sequences(self):
+        self.assertEqual(
+            self.read_keys(list("\x1b[By"), 1, forKeys="yn"),
+            ["y"],
+        )
+
+    def test_enter_and_explicit_escape_contract(self):
+        self.assertEqual(self.read_keys(["\r"], 1, ENTER_isExit=True), [True])
+        self.assertEqual(self.read_keys(["Q"], 1, q_isExit=True), [False])
+        self.assertEqual(self.read_keys(["\x1b", False], 1, ESC_isExit=True), [False])
+
+    def test_real_pty_queued_and_fragmented_input(self):
+        import os
+        import termios
+        import threading
+        import time
+
+        master, slave = os.openpty()
+        try:
+            with os.fdopen(slave, "r", closefd=False) as stdin:
+                original = termios.tcgetattr(slave)
+                real_getK = term_module.getK
+
+                def bounded_read(timeout=None):
+                    result = real_getK(timeout if timeout is not None else 2.0)
+                    if timeout is None and not result:
+                        raise AssertionError("TTY input unexpectedly missing")
+                    return result
+
+                with (
+                    patch.object(term_module.sys, "stdin", stdin),
+                    patch.object(term_module, "getK", side_effect=bounded_read),
+                ):
+                    term_module.set_nonBlocking_terminal_input()
+                    os.write(master, b"\x1b[B\x1b[B\x1b[A\x1b[15~")
+                    for expected in ("\x1b[B", "\x1b[B", "\x1b[A", "\x1b[15~"):
+                        self.assertEqual(term_module.getKey(ESC_isExit=True), expected)
+                    self.assertEqual(termios.tcgetattr(slave), original)
+
+                    # Simulate an SSH fragment gap beyond the former 100 ms.
+                    term_module.set_nonBlocking_terminal_input()
+                    os.write(master, b"\x1b")
+
+                    def fragment():
+                        time.sleep(0.15)
+                        os.write(master, b"[")
+                        time.sleep(0.05)
+                        os.write(master, b"B")
+
+                    writer = threading.Thread(target=fragment)
+                    writer.start()
+                    try:
+                        self.assertEqual(term_module.getKey(ESC_isExit=True), "\x1b[B")
+                    finally:
+                        writer.join()
+                    self.assertEqual(termios.tcgetattr(slave), original)
+
+                    term_module.set_nonBlocking_terminal_input()
+                    os.write(master, b"\x1b")
+                    self.assertIs(term_module.getKey(ESC_isExit=True), False)
+                    self.assertEqual(termios.tcgetattr(slave), original)
+        finally:
+            term_module.reset_and_restore_terminal()
+            os.close(slave)
+            os.close(master)
+
+
+class CMenuSpecialKeyTests(unittest.TestCase):
+    def test_unknown_escape_token_does_not_clear_highlight_or_exit(self):
+        selected = []
+        def action(item):
+            selected.append(item.choice)
+            return c_menu_module.onSelReturn(endMenu=True)
+
+        menu = c_menu_module.c_menu(menu=[
+            c_menu_module.c_menu_item("First", "1", action),
+            c_menu_module.c_menu_item("Second", "2", action),
+            c_menu_module.c_menu_item("Third", "3", action),
+        ], quitEnable=False)
+
+        def refresh(*args):
+            if menu._selectedItem is None:
+                menu.nextItem()
+            return True
+
+        menu.onExitMenu = Mock(return_value=None)
+        with (
+            patch.object(menu, "run_refresh", side_effect=refresh),
+            patch.object(c_menu_module, "getKey", side_effect=[
+                "\x1b[B", "\x1b[99~", "\x1b[", "\x1b[", "\r", False
+            ]),
+            patch.object(c_menu_module, "sleep"),
+            patch.object(c_menu_module, "cls"),
+            patch.object(c_menu_module, "print_processing_status"),
+        ):
+            menu.run()
+        self.assertEqual(selected, ["2"])
+        menu.onExitMenu.assert_called_once_with()
+
+
 if __name__ == "__main__":
     unittest.main()

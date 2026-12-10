@@ -2,7 +2,11 @@
 
 Soubor pomocných knihoven pro python, changelog viz git změny
 
-v1.2.52
+v1.2.53
+
+## Terminal key framing
+
+`getKey()` reads one complete ANSI CSI/SS3 key without consuming subsequent queued keys. SS3 cursor keys are normalized to CSI, F5 and registered function keys remain supported, and the standalone ESC ambiguity window is 350 ms. Unknown or incomplete escape tokens do not reset menu selection or trigger shortcuts. Ordinary input does not wait for an escape timeout.
 
 ## Managed SFTP CIFS availability invariant
 

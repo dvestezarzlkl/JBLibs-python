@@ -1,4 +1,6 @@
-__version__ = "1.2.52"
+__version__ = "1.2.53"
+
+# 1.2.53: frame one CSI/SS3 terminal key at a time; ignore unsupported escape tokens in c_menu
 
 # 1.2.52: global managed CIFS availability invariant/reconcile for Apply+boot and post-restart SSH service verification
 # 1.2.51: fresh-SSH acknowledgement recovers SSH transport metadata across sudo from verified sshd process ancestry

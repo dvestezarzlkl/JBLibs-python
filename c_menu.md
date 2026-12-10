@@ -134,7 +134,7 @@ menu.run()
 
 - Výběr volby pomocí šipek nebo psaní klávesou.
 - Podpora dynamických menu a větvení submenu pro zjednodušené ovládání.
-- Příkaz ESC slouží k ukončení menu nebo návratu zpět.
+- Příkaz ESC slouží k ukončení menu nebo návratu zpět. Samostatný ESC se rozliší od ANSI sekvence šipky v okně 350 ms; dokončená šipka nečeká na timeout. Nepodporovaná nebo neúplná escape sekvence výběr neruší. CSI i SS3 šipky fungují stejně.
 - `Ctrl+C` během čekání na volbu ukončí aktuální menu čistě přes `onExitMenu` bez tracebacku; `KeyboardInterrupt` vzniklý uvnitř právě běžící akce se nezachytává, aby zůstalo zachováno její cleanup/finally chování.
 - Podpora zobrazování chybových a informačních hlášek pomocí třídy `onSelReturn`.
 - Platná callable volba okamžitě zobrazí `processingText` ještě před začátkem akce; submenu navigace se nepovažuje za dlouhou operaci a tento stav nevypisuje.

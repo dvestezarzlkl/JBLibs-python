@@ -13,6 +13,7 @@
 - Submenu navigation does not need processing feedback because the immediate screen transition is already visible feedback.
 - Do not enable selected-value feedback for secret-bearing input such as passwords, tokens or credentials. General free-form `get_input()` remains opt-in/non-progress by default.
 - Processing feedback must be flushed before the application callback starts.
+- Terminal key input must frame exactly one CSI/SS3 sequence at its final byte; never read until idle after a complete key. Only a genuinely standalone ESC within the bounded ambiguity window may invoke Back. Ignore unsupported/incomplete escape tokens after registered-key dispatch without clearing selection or treating them as choices. Keep rapid-repeat and fragmented PTY regression tests.
 - Keep the API backward compatible: add new optional parameters only at the end of existing signatures unless a breaking change is explicitly intended.
 
 ## Versioning and verification
