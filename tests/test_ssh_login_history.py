@@ -7,7 +7,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from libs.JBLibs import ssh_login_history as history
+import ssh_login_history as history
 
 
 class SshLoginHistoryParserTests(unittest.TestCase):
