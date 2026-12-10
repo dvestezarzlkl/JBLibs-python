@@ -1,4 +1,6 @@
-__version__ = "1.2.53"
+__version__ = "1.2.54"
+
+# 1.2.54: preserve term.sleep_ms compatibility re-export for existing consumers
 
 # 1.2.53: frame one CSI/SS3 terminal key at a time; ignore unsupported escape tokens in c_menu
 

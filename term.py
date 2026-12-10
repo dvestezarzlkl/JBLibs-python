@@ -4,6 +4,7 @@ import sys
 import termios
 import time
 from typing import Union
+from .helper import sleep_ms  # Public compatibility re-export.
 import re
 
 _old_settings = None
