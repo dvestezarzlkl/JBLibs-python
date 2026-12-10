@@ -1,5 +1,6 @@
-__version__ = "1.2.57"
+__version__ = "1.2.58"
 
+# 1.2.58: add generic safe system-user group inspect/ensure/remove primitives
 # 1.2.57: add transactional public authorized_keys snapshot/additive ensure/restore helpers
 # 1.2.56: add bounded read-only SSH login history from journalctl with auth.log fallback
 # 1.2.55: add reusable desired-state parser/model/target/resource/planner core and legacy cfg_agent_executor structural parser
