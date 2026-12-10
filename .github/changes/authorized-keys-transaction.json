@@ -1,0 +1,30 @@
+{
+  "version": 1,
+  "commit_message": "Document and version transactional authorized_keys helper",
+  "replacements": [
+    {
+      "path": "ssh_security.py",
+      "old": "def list_authorized_keys(username: str) -> tuple[AuthorizedKeyEntry, ...]:\n    \"\"\"Read the effective authorized_keys file without changing it.\"\"\"",
+      "new": "def parse_authorized_key_line(\n    raw: str,\n    line_no: int = 1,\n) -> AuthorizedKeyEntry | None:\n    \"\"\"Parse one public authorized_keys line without reading or mutating files.\"\"\"\n    return _authorized_key_entry(raw, line_no)\n\n\ndef list_authorized_keys(username: str) -> tuple[AuthorizedKeyEntry, ...]:\n    \"\"\"Read the effective authorized_keys file without changing it.\"\"\"",
+      "expected": 1
+    },
+    {
+      "path": "__init__.py",
+      "old": "__version__ = \"1.2.56\"\n\n# 1.2.56: add bounded read-only SSH login history from journalctl with auth.log fallback",
+      "new": "__version__ = \"1.2.57\"\n\n# 1.2.57: add transactional public authorized_keys snapshot/additive ensure/restore helpers\n# 1.2.56: add bounded read-only SSH login history from journalctl with auth.log fallback",
+      "expected": 1
+    },
+    {
+      "path": "Readme.md",
+      "old": "v1.2.56\n\n## SSH login history",
+      "new": "v1.2.57\n\n## Transactional authorized_keys\n\n`ssh_authorized_keys` provides a reusable public-key-only mutation boundary for higher-level guarded workflows. It captures a bounded exact `authorized_keys` snapshot, validates and atomically appends requested public-key lines without removing externally managed recovery keys, and can restore the exact previous file state during rollback. `.ssh`/`authorized_keys` symlinks are rejected; output permissions are never broadened. No private-key API exists in this module.\n\n`ssh_security.parse_authorized_key_line()` is the shared read-only parser used to validate one public `authorized_keys` line before mutation.\n\n## SSH login history",
+      "expected": 1
+    },
+    {
+      "path": "AGENTS.md",
+      "old": "- Read-only SSH authentication history is shared system capability in `ssh_login_history.py`. Keep collection bounded, use argument-vector subprocess calls only, prefer journald but retain `/var/log/auth.log` fallback for older systems, and return normalized events rather than raw authentication-log lines. Never expose key fingerprints, PAM payloads, tokens or arbitrary raw log content through the public history API.\n",
+      "new": "- Read-only SSH authentication history is shared system capability in `ssh_login_history.py`. Keep collection bounded, use argument-vector subprocess calls only, prefer journald but retain `/var/log/auth.log` fallback for older systems, and return normalized events rather than raw authentication-log lines. Never expose key fingerprints, PAM payloads, tokens or arbitrary raw log content through the public history API.\n- Public `authorized_keys` mutation shared by guarded identity/template workflows lives in `ssh_authorized_keys.py`. It must remain public-key-only, additive by default, atomic, bounded and rollbackable from an exact snapshot. Reject symlinked `.ssh`/`authorized_keys`, never broaden permissions, never remove unrelated/external keys during ensure, and never add private-key handling. Keep line validation shared through the read-only parser in `ssh_security`.\n",
+      "expected": 1
+    }
+  ]
+}
