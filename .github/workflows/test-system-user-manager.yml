@@ -26,6 +26,8 @@ on:
       - "__init__.py"
       - "tests/test_system_user_shell.py"
       - "tests/test_system_user_password.py"
+      - "tests/test_system_user_groups.py"
+      - "tests/test_system_user_lifecycle.py"
       - "tests/test_session_ack.py"
       - "tests/test_ssh_security.py"
       - ".github/workflows/test-system-user-manager.yml"
