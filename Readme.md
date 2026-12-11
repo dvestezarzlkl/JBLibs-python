@@ -2,7 +2,11 @@
 
 Soubor pomocných knihoven pro python, changelog viz git změny
 
-v1.2.58
+v1.2.59
+
+## System-user lifecycle
+
+`systemUserManager.create_locked_system_user()` creates only a brand-new account at an explicit absent home path, with an explicit shell and a locked Unix password from the first `useradd` call. Existing accounts are never adopted. `remove_system_user()` is idempotent for a missing account, refuses UID0, requires the live passwd home to match the caller-provided expected home, rejects symlinked home removal and uses argv-only `userdel`. These primitives intentionally do not own SSH keys, CIDR policy, TTL or application-specific account naming.
 
 ## System-user groups
 

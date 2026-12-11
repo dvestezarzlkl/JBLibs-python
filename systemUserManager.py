@@ -2,7 +2,7 @@ from .lng.default import *
 from .helper import loadLng
 loadLng()
 
-import os, pwd, grp, subprocess
+import os, pwd, grp, re, subprocess
 import subprocess
 from libs.JBLibs.input import get_username, get_pwd_confirm, confirm, anyKey, get_input
 from libs.JBLibs.helper import userExists,getLogger,getUserList
@@ -98,6 +98,164 @@ def remove_user_group(username: str, group_name: str) -> bool:
             f"{type(exc).__name__}"
         ) from exc
     return True
+
+
+class SystemUserLifecycleError(RuntimeError):
+    """Raised when a non-interactive system-user lifecycle step is unsafe."""
+
+
+_SYSTEM_USERNAME_RE = re.compile(r"^[a-z_][a-z0-9_.-]{0,31}$")
+
+
+def _lifecycle_username(username: str) -> str:
+    name = str(username or "").strip()
+    if not _SYSTEM_USERNAME_RE.fullmatch(name):
+        raise SystemUserLifecycleError(f"Invalid managed username: {username!r}")
+    if name == "root":
+        raise SystemUserLifecycleError("Refusing managed lifecycle for root.")
+    return name
+
+
+def _lifecycle_absolute_path(value: str, label: str) -> str:
+    raw = str(value or "").strip()
+    if not raw or "\x00" in raw or "\n" in raw:
+        raise SystemUserLifecycleError(f"Invalid {label}.")
+    normalized = os.path.normpath(raw)
+    if not os.path.isabs(normalized) or normalized == "/":
+        raise SystemUserLifecycleError(f"{label} must be an absolute non-root path.")
+    return normalized
+
+
+def create_locked_system_user(
+    username: str,
+    *,
+    home: str,
+    shell: str = "/bin/bash",
+    comment: str = "",
+) -> bool:
+    """Create only a new login account with an explicitly locked password.
+
+    The caller must provide a dedicated, currently absent home path. Existing
+    accounts are never adopted or modified. argv-only useradd is used and the
+    passwd entry is verified after creation.
+    """
+    name = _lifecycle_username(username)
+    home_path = _lifecycle_absolute_path(home, "home")
+    shell_path = _lifecycle_absolute_path(shell, "shell")
+    note = str(comment or "")
+    if any(ch in note for ch in ("\x00", "\n", "\r", ":")) or len(note) > 128:
+        raise SystemUserLifecycleError("Invalid user comment.")
+
+    try:
+        existing = pwd.getpwnam(name)
+    except KeyError:
+        existing = None
+    if existing is not None:
+        raise SystemUserLifecycleError(
+            f"Refusing to adopt existing system user: {name}"
+        )
+    if os.path.lexists(home_path):
+        raise SystemUserLifecycleError(
+            f"Refusing to create user over existing home path: {home_path}"
+        )
+
+    args = [
+        "useradd",
+        "--create-home",
+        "--home-dir",
+        home_path,
+        "--shell",
+        shell_path,
+        "--password",
+        "!",
+    ]
+    if note:
+        args.extend(["--comment", note])
+    args.append(name)
+    try:
+        subprocess.run(
+            args,
+            check=True,
+            capture_output=True,
+            text=True,
+        )
+    except (OSError, subprocess.CalledProcessError) as exc:
+        raise SystemUserLifecycleError(
+            f"Cannot create locked system user {name}: {type(exc).__name__}"
+        ) from exc
+
+    try:
+        entry = pwd.getpwnam(name)
+    except KeyError as exc:
+        raise SystemUserLifecycleError(
+            f"Created system user {name} is missing from passwd database."
+        ) from exc
+    if (
+        entry.pw_uid == 0
+        or entry.pw_name != name
+        or os.path.normpath(entry.pw_dir) != home_path
+        or os.path.normpath(entry.pw_shell) != shell_path
+    ):
+        raise SystemUserLifecycleError(
+            f"Created system user {name} does not match requested identity."
+        )
+    return True
+
+
+def remove_system_user(
+    username: str,
+    *,
+    expected_home: str,
+    remove_home: bool = True,
+) -> bool:
+    """Remove exactly one expected non-root account.
+
+    Missing accounts are already converged and return False. Existing accounts
+    must match the caller-provided home path before userdel is allowed.
+    """
+    if not isinstance(remove_home, bool):
+        raise TypeError("remove_home must be bool")
+    name = _lifecycle_username(username)
+    home_path = _lifecycle_absolute_path(expected_home, "expected_home")
+    try:
+        entry = pwd.getpwnam(name)
+    except KeyError:
+        return False
+
+    if entry.pw_uid == 0:
+        raise SystemUserLifecycleError("Refusing to remove UID 0 account.")
+    if os.path.normpath(entry.pw_dir) != home_path:
+        raise SystemUserLifecycleError(
+            f"Refusing to remove {name}: home does not match expected path."
+        )
+    if remove_home and os.path.lexists(home_path) and os.path.islink(home_path):
+        raise SystemUserLifecycleError(
+            f"Refusing to remove symlinked home path: {home_path}"
+        )
+
+    args = ["userdel"]
+    if remove_home:
+        args.append("--remove")
+    args.append(name)
+    try:
+        subprocess.run(
+            args,
+            check=True,
+            capture_output=True,
+            text=True,
+        )
+    except (OSError, subprocess.CalledProcessError) as exc:
+        raise SystemUserLifecycleError(
+            f"Cannot remove system user {name}: {type(exc).__name__}"
+        ) from exc
+
+    try:
+        pwd.getpwnam(name)
+    except KeyError:
+        return True
+    raise SystemUserLifecycleError(
+        f"System user {name} still exists after userdel."
+    )
 
 
 class sshMng:
