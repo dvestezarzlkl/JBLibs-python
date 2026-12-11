@@ -258,6 +258,35 @@ def remove_system_user(
     )
 
 
+def expire_system_user(username: str) -> bool:
+    """Disable an existing non-root account independently of password auth.
+
+    Uses shadow account expiration (usermod --expiredate 1), which disables the
+    account itself rather than merely prefixing the password hash. Missing
+    accounts are already converged and return False. Existing UID0 accounts are
+    refused even when their login name is not "root".
+    """
+    name = _lifecycle_username(username)
+    try:
+        entry = pwd.getpwnam(name)
+    except KeyError:
+        return False
+    if entry.pw_uid == 0:
+        raise SystemUserLifecycleError("Refusing to expire UID 0 account.")
+    try:
+        subprocess.run(
+            ["usermod", "--expiredate", "1", name],
+            check=True,
+            capture_output=True,
+            text=True,
+        )
+    except (OSError, subprocess.CalledProcessError) as exc:
+        raise SystemUserLifecycleError(
+            f"Cannot expire system user {name}: {type(exc).__name__}"
+        ) from exc
+    return True
+
+
 class sshMng:
     # kam ukládat per-user ssh policy
     SSHD_D_DIR = "/etc/ssh/sshd_config.d"
