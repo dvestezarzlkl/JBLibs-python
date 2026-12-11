@@ -42,5 +42,5 @@ jobs:
           import re
           text = Path("__init__.py").read_text(encoding="utf-8")
           version = re.search(r'^__version__ = "([^"]+)"', text, re.MULTILINE).group(1)
-          assert version == "1.2.59"
+          assert version == "1.2.60"
           PY

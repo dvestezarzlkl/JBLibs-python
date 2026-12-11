@@ -1,4 +1,6 @@
-__version__ = "1.2.59"
+__version__ = "1.2.60"
+
+# 1.2.60: add whole-account expiry primitive for fail-safe temporary access revocation
 
 # 1.2.59: add strict non-interactive locked system-user create/remove lifecycle primitives
 # 1.2.58: add generic safe system-user group inspect/ensure/remove primitives

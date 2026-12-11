@@ -200,6 +200,53 @@ class SystemUserLifecycleTests(unittest.TestCase):
                 remove_home=1,
             )
 
+    def test_expire_existing_user_disables_whole_account(self):
+        with (
+            patch.object(users.pwd, "getpwnam", return_value=_entry()),
+            patch.object(users.subprocess, "run") as run,
+        ):
+            self.assertTrue(users.expire_system_user("bg_test"))
+        run.assert_called_once_with(
+            ["usermod", "--expiredate", "1", "bg_test"],
+            check=True,
+            capture_output=True,
+            text=True,
+        )
+
+    def test_expire_missing_user_is_idempotent(self):
+        with (
+            patch.object(users.pwd, "getpwnam", side_effect=KeyError),
+            patch.object(users.subprocess, "run") as run,
+        ):
+            self.assertFalse(users.expire_system_user("bg_test"))
+        run.assert_not_called()
+
+    def test_expire_refuses_uid0_and_invalid_username(self):
+        with patch.object(
+            users.pwd,
+            "getpwnam",
+            return_value=_entry(uid=0),
+        ):
+            with self.assertRaisesRegex(
+                users.SystemUserLifecycleError,
+                "UID 0",
+            ):
+                users.expire_system_user("bg_test")
+        with self.assertRaises(users.SystemUserLifecycleError):
+            users.expire_system_user("bad/name")
+
+    def test_expire_failure_is_typed(self):
+        with (
+            patch.object(users.pwd, "getpwnam", return_value=_entry()),
+            patch.object(
+                users.subprocess,
+                "run",
+                side_effect=subprocess.CalledProcessError(1, ["usermod"]),
+            ),
+        ):
+            with self.assertRaises(users.SystemUserLifecycleError):
+                users.expire_system_user("bg_test")
+
 
 if __name__ == "__main__":
     unittest.main()

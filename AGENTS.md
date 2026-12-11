@@ -19,6 +19,7 @@
 ## Versioning and verification
 
 - When a source file has its own `__VERSION__`/version marker, update it for behavior changes according to compatibility impact.
+- Whole-account emergency revocation must use `expire_system_user()` (`usermod --expiredate 1`) before cleanup; `passwd -l`/password lock is not an account-disable primitive because public-key authentication can remain usable. The helper is idempotent for a missing account and must refuse UID0.
 - Keep the package `__version__` and README version current for released JBLibs behavior.
 - Shared UI changes require focused tests for both the library behavior and at least one consuming sys_apps path after the submodule pointer is updated.
 - The reusable desired-state parser/model/planner lives in `desired_state/`. Keep it consumer-neutral: it may parse/validate documents, match targets, resolve named non-secret resources, register capability handlers and build deterministic plans, but it must not know about SysApps Hub/DB, menus, Redmine or remote shell transport. Unknown fields/capabilities fail closed. Actual host mutation, guarded apply, verification, rollback and audit are consumer orchestration responsibilities unless/until a reusable transactional primitive is explicitly designed here.
