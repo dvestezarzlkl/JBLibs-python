@@ -1,5 +1,6 @@
-__version__ = "1.2.58"
+__version__ = "1.2.59"
 
+# 1.2.59: add strict non-interactive locked system-user create/remove lifecycle primitives
 # 1.2.58: add generic safe system-user group inspect/ensure/remove primitives
 # 1.2.57: add transactional public authorized_keys snapshot/additive ensure/restore helpers
 # 1.2.56: add bounded read-only SSH login history from journalctl with auth.log fallback
