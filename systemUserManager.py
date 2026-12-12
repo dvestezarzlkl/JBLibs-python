@@ -2,7 +2,7 @@ from .lng.default import *
 from .helper import loadLng
 loadLng()
 
-import os, pwd, grp, re, subprocess
+import os, pwd, grp, re, subprocess, time
 import subprocess
 from libs.JBLibs.input import get_username, get_pwd_confirm, confirm, anyKey, get_input
 from libs.JBLibs.helper import userExists,getLogger,getUserList
@@ -284,6 +284,105 @@ def expire_system_user(username: str) -> bool:
         raise SystemUserLifecycleError(
             f"Cannot expire system user {name}: {type(exc).__name__}"
         ) from exc
+    return True
+
+def terminate_system_user_sessions(
+    username: str,
+    *,
+    grace_seconds: float = 1.0,
+) -> bool:
+    """Terminate logind sessions and all remaining processes for one account.
+
+    This is a generic lifecycle cleanup primitive for short-lived managed
+    accounts. It never targets root/UID0. loginctl terminate-user is attempted
+    first so session cgroups (including privileged children that still belong
+    to the login session) are stopped. A numeric-UID TERM/KILL fallback is then
+    verified with pgrep. Missing users are already converged.
+    """
+    name = _lifecycle_username(username)
+    if isinstance(grace_seconds, bool) or not isinstance(
+        grace_seconds, (int, float)
+    ):
+        raise TypeError("grace_seconds must be a number")
+    delay = float(grace_seconds)
+    if not 0 <= delay <= 10:
+        raise SystemUserLifecycleError(
+            "grace_seconds must be between 0 and 10 seconds."
+        )
+
+    try:
+        entry = pwd.getpwnam(name)
+    except KeyError:
+        return False
+    if entry.pw_uid == 0:
+        raise SystemUserLifecycleError(
+            "Refusing to terminate sessions for UID 0 account."
+        )
+    uid = str(int(entry.pw_uid))
+
+    try:
+        subprocess.run(
+            ["loginctl", "terminate-user", name],
+            check=False,
+            capture_output=True,
+            text=True,
+            timeout=20,
+        )
+    except OSError:
+        pass
+
+    def _signal(signal_name: str) -> None:
+        try:
+            result = subprocess.run(
+                ["pkill", f"-{signal_name}", "-u", uid],
+                check=False,
+                capture_output=True,
+                text=True,
+                timeout=20,
+            )
+        except OSError as exc:
+            raise SystemUserLifecycleError(
+                f"Cannot signal processes for {name}: {type(exc).__name__}"
+            ) from exc
+        if result.returncode not in {0, 1}:
+            raise SystemUserLifecycleError(
+                f"Cannot signal processes for {name}: pkill returned "
+                f"{result.returncode}."
+            )
+
+    def _has_processes() -> bool:
+        try:
+            result = subprocess.run(
+                ["pgrep", "-u", uid],
+                check=False,
+                capture_output=True,
+                text=True,
+                timeout=20,
+            )
+        except OSError as exc:
+            raise SystemUserLifecycleError(
+                f"Cannot verify processes for {name}: {type(exc).__name__}"
+            ) from exc
+        if result.returncode == 0:
+            return True
+        if result.returncode == 1:
+            return False
+        raise SystemUserLifecycleError(
+            f"Cannot verify processes for {name}: pgrep returned "
+            f"{result.returncode}."
+        )
+
+    _signal("TERM")
+    if delay:
+        time.sleep(delay)
+    if _has_processes():
+        _signal("KILL")
+        if delay:
+            time.sleep(min(delay, 1.0))
+        if _has_processes():
+            raise SystemUserLifecycleError(
+                f"Processes for {name} remain after termination."
+            )
     return True
 
 

@@ -247,6 +247,98 @@ class SystemUserLifecycleTests(unittest.TestCase):
             with self.assertRaises(users.SystemUserLifecycleError):
                 users.expire_system_user("bg_test")
 
+    def test_terminate_sessions_uses_logind_then_uid_process_cleanup(self):
+        results = [
+            subprocess.CompletedProcess(["loginctl"], 0, "", ""),
+            subprocess.CompletedProcess(["pkill"], 0, "", ""),
+            subprocess.CompletedProcess(["pgrep"], 1, "", ""),
+        ]
+        with (
+            patch.object(users.pwd, "getpwnam", return_value=_entry()),
+            patch.object(users.subprocess, "run", side_effect=results) as run,
+            patch.object(users.time, "sleep") as sleep,
+        ):
+            self.assertTrue(users.terminate_system_user_sessions(
+                "bg_test",
+                grace_seconds=0.25,
+            ))
+        self.assertEqual(
+            run.call_args_list[0].args[0],
+            ["loginctl", "terminate-user", "bg_test"],
+        )
+        self.assertEqual(
+            run.call_args_list[1].args[0],
+            ["pkill", "-TERM", "-u", "1234"],
+        )
+        self.assertEqual(
+            run.call_args_list[2].args[0],
+            ["pgrep", "-u", "1234"],
+        )
+        sleep.assert_called_once_with(0.25)
+
+    def test_terminate_sessions_escalates_to_kill_and_verifies(self):
+        results = [
+            subprocess.CompletedProcess(["loginctl"], 1, "", "not logged in"),
+            subprocess.CompletedProcess(["pkill"], 0, "", ""),
+            subprocess.CompletedProcess(["pgrep"], 0, "11\n", ""),
+            subprocess.CompletedProcess(["pkill"], 0, "", ""),
+            subprocess.CompletedProcess(["pgrep"], 1, "", ""),
+        ]
+        with (
+            patch.object(users.pwd, "getpwnam", return_value=_entry()),
+            patch.object(users.subprocess, "run", side_effect=results) as run,
+            patch.object(users.time, "sleep"),
+        ):
+            self.assertTrue(users.terminate_system_user_sessions(
+                "bg_test",
+                grace_seconds=0,
+            ))
+        self.assertEqual(
+            run.call_args_list[3].args[0],
+            ["pkill", "-KILL", "-u", "1234"],
+        )
+
+    def test_terminate_sessions_missing_user_is_idempotent_and_uid0_refused(self):
+        with (
+            patch.object(users.pwd, "getpwnam", side_effect=KeyError),
+            patch.object(users.subprocess, "run") as run,
+        ):
+            self.assertFalse(users.terminate_system_user_sessions("bg_test"))
+        run.assert_not_called()
+
+        with patch.object(
+            users.pwd,
+            "getpwnam",
+            return_value=_entry(uid=0),
+        ):
+            with self.assertRaisesRegex(
+                users.SystemUserLifecycleError,
+                "UID 0",
+            ):
+                users.terminate_system_user_sessions("bg_test")
+
+    def test_terminate_sessions_fails_if_processes_survive_kill(self):
+        results = [
+            subprocess.CompletedProcess(["loginctl"], 0, "", ""),
+            subprocess.CompletedProcess(["pkill"], 0, "", ""),
+            subprocess.CompletedProcess(["pgrep"], 0, "11\n", ""),
+            subprocess.CompletedProcess(["pkill"], 0, "", ""),
+            subprocess.CompletedProcess(["pgrep"], 0, "11\n", ""),
+        ]
+        with (
+            patch.object(users.pwd, "getpwnam", return_value=_entry()),
+            patch.object(users.subprocess, "run", side_effect=results),
+            patch.object(users.time, "sleep"),
+        ):
+            with self.assertRaisesRegex(
+                users.SystemUserLifecycleError,
+                "remain after termination",
+            ):
+                users.terminate_system_user_sessions(
+                    "bg_test",
+                    grace_seconds=0,
+                )
+
 
 if __name__ == "__main__":
     unittest.main()
