@@ -1,6 +1,6 @@
-__version__ = "1.2.61"
+__version__ = "1.2.62"
 
-# 1.2.61: add generic verified session/process termination for short-lived system accounts
+# 1.2.62: add safe transactional managed-file/directory primitives\n# 1.2.61: add generic verified session/process termination for short-lived system accounts
 # 1.2.60: add whole-account expiry primitive for fail-safe temporary access revocation
 
 # 1.2.59: add strict non-interactive locked system-user create/remove lifecycle primitives
