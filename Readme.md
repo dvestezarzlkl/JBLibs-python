@@ -2,9 +2,9 @@
 
 Soubor pomocných knihoven pro python, changelog viz git změny
 
-v1.2.61
+v1.2.62
 
-## System-user lifecycle
+## Managed filesystem transactions\n\n`managed_fs` provides bounded snapshots, symlink-safe parent traversal, atomic regular-file replacement, explicit directory ensure and exact rollback for one managed leaf. Rollback of a path that was originally missing removes only that leaf and refuses recursive directory deletion. This is the reusable filesystem mutation boundary for Desired-State consumers; it does not provide arbitrary tree mirroring or shell execution.\n\n## System-user lifecycle
 
 `systemUserManager.create_locked_system_user()` creates only a brand-new account at an explicit absent home path, with an explicit shell and a locked Unix password from the first `useradd` call. Existing accounts are never adopted. `remove_system_user()` is idempotent for a missing account, refuses UID0, requires the live passwd home to match the caller-provided expected home, rejects symlinked home removal and uses argv-only `userdel`. These primitives intentionally do not own SSH keys, CIDR policy, TTL or application-specific account naming.
 `systemUserManager.expire_system_user()` is the fail-safe whole-account disable primitive for temporary/recovery accounts. It uses `usermod --expiredate 1`, not password lock, so public-key or other non-password authentication cannot keep the account usable after revocation starts. Missing accounts are already converged and UID0 is refused.
