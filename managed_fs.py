@@ -273,6 +273,10 @@ def ensure_managed_file(
     if not isinstance(data, (bytes, bytearray, memoryview)):
         raise TypeError("managed file data must be bytes-like")
     payload = bytes(data)
+    if isinstance(max_file_bytes, bool) or not isinstance(max_file_bytes, int):
+        raise TypeError("max_file_bytes must be an integer")
+    if max_file_bytes <= 0:
+        raise ManagedFsError("max_file_bytes must be positive")
     if len(payload) > max_file_bytes:
         raise ManagedFsError(
             f"managed file payload exceeds {max_file_bytes} bytes"
