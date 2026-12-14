@@ -1,0 +1,50 @@
+name: Test managed filesystem primitives
+
+on:
+  pull_request:
+    paths:
+      - "managed_fs.py"
+      - "tests/test_managed_fs.py"
+      - "__init__.py"
+      - "Readme.md"
+      - "AGENTS.md"
+      - ".github/workflows/test-managed-fs.yml"
+  push:
+    branches:
+      - main
+    paths:
+      - "managed_fs.py"
+      - "tests/test_managed_fs.py"
+      - "__init__.py"
+      - "Readme.md"
+      - "AGENTS.md"
+      - ".github/workflows/test-managed-fs.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.10"
+      - name: Prepare package layout
+        run: |
+          mkdir -p /tmp/jblibs-test/libs
+          ln -s "$GITHUB_WORKSPACE" /tmp/jblibs-test/libs/JBLibs
+      - name: Compile
+        run: PYTHONPATH=/tmp/jblibs-test python -m py_compile managed_fs.py tests/test_managed_fs.py
+      - name: Run managed filesystem tests
+        run: PYTHONPATH=/tmp/jblibs-test python -m unittest -v tests.test_managed_fs
+      - name: Verify JBLibs version
+        run: |
+          python - <<'PY'
+          from pathlib import Path
+          import re
+          text = Path("__init__.py").read_text(encoding="utf-8")
+          version = re.search(r'^__version__ = "([^"]+)"', text, re.MULTILINE).group(1)
+          assert version == "1.2.62"
+          PY
