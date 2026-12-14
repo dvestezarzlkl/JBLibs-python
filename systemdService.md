@@ -137,6 +137,18 @@ Tato statická funkce slouží k získání seznamu jednotek `systemd` pomocí p
 
 Tato statická funkce slouží k získání seznamu jednotkových souborů pomocí příkazu `systemctl list-unit-files`. Funkce vrací seznam objektů třídy `c_unitsFilesRetRow`, které reprezentují jednotlivé řádky výsledků příkazu. Jako parametr přijímá název služby nebo časovače, přičemž rozlišení probíhá na základě přípony (`.service` nebo `.timer`).
 
+## Obnova failed stavu
+
+`c_unit.resetFailed() -> bool` je úzká recovery operace nad existující
+jednotkou. Pokud `ActiveState` není `failed`, je idempotentně úspěšná bez
+systémové mutace. Pro failed jednotku spustí pouze
+`systemctl reset-failed <unit>` a úspěch vrátí až po novém `status()`, ve
+kterém už raw `ActiveState` není `failed`.
+
+Metoda jednotku nespouští ani nezastavuje, nemění enable/disable stav a
+neupravuje unit file. Vyšší transakční vrstva proto může reset failed marker
+použít před vlastním rollbackem bez zavedení druhého systemd backendu.
+
 ## Závěr
 
 Tento manuál popisuje strukturu tříd a hlavní funkce pro správu `systemd` služeb a časovačů. Třídy `c_service` a `c_timer` umožňují efektivní práci s jednotkami a časovači přímo z Pythonu, což poskytuje flexibilitu při automatizaci správy služeb na systémech Linux. Kromě základních operací jako je spouštění, zastavování nebo povolování služeb, poskytují třídy nástroje pro detailní práci s konfigurací a sledování stavu. Díky tomu mohou vývojáři snadno vytvářet a spravovat služby, definovat jejich parametry a sledovat jejich stav. To vše je integrováno do intuitivního rozhraní, které usnadňuje práci s `systemd` přímo z vašeho kódu.
