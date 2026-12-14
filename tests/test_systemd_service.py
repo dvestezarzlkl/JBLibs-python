@@ -4,7 +4,13 @@ import subprocess
 import unittest
 from unittest.mock import patch
 
-from libs.JBLibs.systemdService import c_unit, c_unit_status
+from libs.JBLibs import helper as jblibs_helper
+
+# systemdService has a legacy import-time localization hook that expects the
+# full SysApps logging/config bootstrap. Unit tests isolate the systemd API
+# rather than changing that established lifecycle.
+with patch.object(jblibs_helper, "loadLng", return_value=None):
+    from libs.JBLibs.systemdService import c_unit, c_unit_status
 
 
 def status(active_state: str) -> c_unit_status:
