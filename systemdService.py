@@ -771,6 +771,35 @@ class c_unit:
             return self.start()
         return self.running()
 
+    def resetFailed(self) -> bool:
+        """Reset systemd failed state and verify that the unit left FAILED.
+
+        This is intentionally a narrow recovery primitive. It does not start,
+        stop, enable, disable or mutate the unit file.
+        """
+        if not self.ok:
+            return False
+
+        status = self.status()
+        if not isinstance(status, c_unit_status):
+            return False
+        active_state = str(status.ActiveState or "").strip().lower()
+        if active_state != "failed":
+            return True
+
+        result = subprocess.run(
+            ["systemctl", "reset-failed", self.fullName],
+            capture_output=True,
+            text=True,
+        )
+        if result.returncode != 0:
+            return False
+
+        status = self.status()
+        if not isinstance(status, c_unit_status):
+            return False
+        return str(status.ActiveState or "").strip().lower() != "failed"
+
     def enable(self,andRun:bool=False) -> bool:
         """ zapne službu """
         if not self.ok:
