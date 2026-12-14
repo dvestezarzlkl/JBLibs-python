@@ -2,9 +2,9 @@
 
 Soubor pomocných knihoven pro python, changelog viz git změny
 
-v1.2.62
+v1.2.63
 
-## Managed filesystem transactions
+## Systemd recovery\n\n`systemdService.c_unit.resetFailed()` provides a narrow verified wrapper for `systemctl reset-failed`. It is idempotent when the unit is not failed, performs no start/stop/enable/disable or unit-file mutation, and returns success only after raw `ActiveState` read-back has left `failed`.\n\n## Managed filesystem transactions
 
 `managed_fs` provides bounded snapshots, symlink-safe parent traversal, atomic regular-file replacement, explicit directory ensure and exact rollback for one managed leaf. Rollback of a path that was originally missing removes only that leaf and refuses recursive directory deletion. This is the reusable filesystem mutation boundary for Desired-State consumers; it does not provide arbitrary tree mirroring or shell execution.
 
