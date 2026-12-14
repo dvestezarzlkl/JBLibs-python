@@ -1,6 +1,6 @@
-__version__ = "1.2.62"
+__version__ = "1.2.63"
 
-# 1.2.62: add safe transactional managed-file/directory primitives
+# 1.2.63: add verified systemd reset-failed recovery primitive\n# 1.2.62: add safe transactional managed-file/directory primitives
 # 1.2.61: add generic verified session/process termination for short-lived system accounts
 # 1.2.60: add whole-account expiry primitive for fail-safe temporary access revocation
 
