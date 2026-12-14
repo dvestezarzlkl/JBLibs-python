@@ -4,6 +4,7 @@ on:
   pull_request:
     paths:
       - "systemdService.py"
+      - "systemdService.md"
       - "tests/test_systemd_service.py"
       - "__init__.py"
       - "Readme.md"
@@ -14,6 +15,7 @@ on:
       - main
     paths:
       - "systemdService.py"
+      - "systemdService.md"
       - "tests/test_systemd_service.py"
       - "__init__.py"
       - "Readme.md"
