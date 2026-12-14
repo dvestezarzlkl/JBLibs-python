@@ -139,6 +139,18 @@ class ManagedFsTests(unittest.TestCase):
                     b"12345",
                     max_file_bytes=4,
                 )
+            with self.assertRaises(TypeError):
+                ensure_managed_file(
+                    root / "new-type",
+                    b"x",
+                    max_file_bytes=True,
+                )
+            with self.assertRaises(ManagedFsError):
+                ensure_managed_file(
+                    root / "new-zero",
+                    b"",
+                    max_file_bytes=0,
+                )
 
 
 if __name__ == "__main__":
