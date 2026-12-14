@@ -2,7 +2,11 @@
 
 Soubor pomocných knihoven pro python, changelog viz git změny
 
-v1.2.62
+v1.2.63
+
+## Systemd recovery
+
+`systemdService.c_unit.resetFailed()` provides a narrow verified wrapper for `systemctl reset-failed`. It is idempotent when the unit is not failed, performs no start/stop/enable/disable or unit-file mutation, and returns success only after raw `ActiveState` read-back has left `failed`.
 
 ## Managed filesystem transactions
 
