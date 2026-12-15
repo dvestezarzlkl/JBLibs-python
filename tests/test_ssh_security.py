@@ -13,6 +13,10 @@ class SshSecurityAuditTests(unittest.TestCase):
     def test_effective_sudo_uses_c_locale_and_requires_explicit_denial(self):
         for rc, stdout, stderr, expected in (
             (0, "User alice may run commands:", "", True),
+            (0, "User alice is not allowed to run sudo on backup.", "", False),
+            (0, "User alice is not allowed to run sudo on backup.",
+             "sudo: parse error in /etc/sudoers", None),
+            (0, "", "", None),
             (1, "User alice is not allowed to run sudo on backup.", "", False),
             (1, "", "Sorry, user alice may not run sudo on backup.", False),
             (1, "", "alice is not in the sudoers file.", False),

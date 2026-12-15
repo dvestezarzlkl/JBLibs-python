@@ -223,12 +223,10 @@ def effective_sudo(username: str) -> bool | None:
         result = _run(["sudo", "-n", "-l", "-U", username])
     except (OSError, subprocess.SubprocessError):
         return None
-    if result.returncode == 0:
-        return True
-    # sudo -l has status 1 both for a policy denial and for errors. Only an
-    # explicit denial of this exact account in the deterministic C locale
-    # proves lack of effective permissions. Do not treat other errors as N.
-    if result.returncode != 1:
+    # List mode can exit 0 even when the queried user is explicitly denied
+    # (observed with sudo 1.9.15p5). Interpret a precise denial BEFORE success.
+    # An error, ambiguous denial, or empty response is never proof of absence.
+    if result.returncode not in (0, 1):
         return None
     lines = [line.strip() for line in
              ((result.stdout or "") + "\n" + (result.stderr or "")).splitlines()
@@ -241,6 +239,10 @@ def effective_sudo(username: str) -> bool | None:
     )
     if len(lines) == 1 and denial.fullmatch(lines[0]):
         return False
+    if any(denial.fullmatch(line) for line in lines):
+        return None
+    if result.returncode == 0 and lines:
+        return True
     return None
 
 
