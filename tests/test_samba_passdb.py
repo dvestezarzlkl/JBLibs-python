@@ -33,7 +33,8 @@ class SambaPassdbTests(unittest.TestCase):
                 (["standalone server", "tdbsam", "No"], s.AVAILABLE),
                 (["member server", "tdbsam"], s.UNSUPPORTED),
                 (["standalone server", "ldapsam:ldap://example"], s.UNSUPPORTED),
-                (["standalone server", "tdbsam", "Yes"], s.UNSUPPORTED),
+                (["standalone server", "tdbsam", "Yes"], s.AVAILABLE),
+                (["standalone server", "tdbsam", "unexpected"], s.UNKNOWN),
             ]:
                 with patch.object(s, "_run", side_effect=values):
                     self.assertEqual(s.inspect_backend().state, expected)
@@ -45,10 +46,10 @@ class SambaPassdbTests(unittest.TestCase):
                 run.assert_called_once_with(["pdbedit", "-a", "-t", "-u", "alice"], password="fixture")
             with patch.object(s, "inspect_account", side_effect=[self.present, self.present]), patch.object(s, "_run") as run:
                 self.assertEqual(s.change_password("alice", "fixture", expected_uid=1001, expected=self.present), self.present)
-                run.assert_called_once_with(["smbpasswd", "-s", "alice"], password="fixture")
+                run.assert_called_once_with(["smbpasswd", "-L", "-s", "alice"], password="fixture")
             with patch.object(s, "inspect_account", side_effect=[self.disabled, self.disabled, self.disabled]), patch.object(s, "_run") as run:
                 self.assertEqual(s.change_password("alice", "fixture", expected_uid=1001, expected=self.disabled), self.disabled)
-                run.assert_called_once_with(["smbpasswd", "-s", "alice"], password="fixture")
+                run.assert_called_once_with(["smbpasswd", "-L", "-s", "alice"], password="fixture")
             with patch.object(s, "inspect_account", side_effect=[self.present, self.absent]), patch.object(s, "_run") as run:
                 self.assertEqual(s.delete_account("alice", expected_uid=1001, expected=self.present), self.absent)
                 run.assert_called_once_with(["pdbedit", "-x", "-u", "alice"])
@@ -85,3 +86,16 @@ class SambaPassdbTests(unittest.TestCase):
         with patch.object(s, "_local_uid", return_value=1001), patch.object(s, "inspect_account", side_effect=[self.absent, self.absent]), patch.object(s, "_run"):
             with self.assertRaises(s.SambaPassdbError):
                 s.create_account("alice", "fixture", expected_uid=1001, expected=self.absent)
+
+    def test_inventory_and_sync_diagnostic(self):
+        with patch.object(s.shutil, "which", return_value="/usr/bin/tool"), patch.object(s.os, "geteuid", return_value=0):
+            with patch.object(s, "_run", side_effect=["standalone server", "tdbsam", "Yes", "alice:1001:Alice\nbob:1002:Bob\n"]):
+                backend, users = s.list_account_uids()
+                self.assertEqual(backend.state, s.AVAILABLE)
+                self.assertEqual(backend.role, "standalone server")
+                self.assertIs(backend.unix_password_sync, True)
+                self.assertEqual(users, {"alice": 1001, "bob": 1002})
+            with patch.object(s, "_run", side_effect=["standalone server", "tdbsam", "No", "alice:1001:A\nAlice:1002:B\n"]):
+                backend, users = s.list_account_uids()
+                self.assertEqual(backend.state, s.UNKNOWN)
+                self.assertEqual(users, {})

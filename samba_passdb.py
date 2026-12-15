@@ -28,6 +28,9 @@ class SambaPassdbError(RuntimeError):
 class BackendStatus:
     state: str
     backend: str = ""
+    role: str = ""
+    unix_password_sync: bool | None = None
+    reason: str = ""
 
 
 @dataclass(frozen=True)
@@ -59,23 +62,25 @@ def _run(args: list[str], *, password: str | None = None) -> str:
 def inspect_backend() -> BackendStatus:
     """Only supported local passdb backends on a standalone Samba server."""
     if not shutil.which("smbd"):
-        return BackendStatus(UNKNOWN if shutil.which("pdbedit") else UNAVAILABLE)
+        return BackendStatus(UNKNOWN if shutil.which("pdbedit") else UNAVAILABLE, reason="smbd not available")
     if os.geteuid() != 0 or not all(shutil.which(x) for x in ("testparm", "pdbedit", "smbpasswd")):
-        return BackendStatus(UNKNOWN)
+        return BackendStatus(UNKNOWN, reason="root or Samba utilities required")
     try:
         role = _run(["testparm", "-s", "--parameter-name=server role"]).strip().lower()
         backend = _run(["testparm", "-s", "--parameter-name=passdb backend"]).strip()
         name = backend.split(":", 1)[0].strip().lower()
-        if role != "standalone server" or name not in ("tdbsam", "smbpasswd"):
-            return BackendStatus(UNSUPPORTED)
-        # smbpasswd password updates must not invoke a Unix password sync
-        # script, PAM password change, or external password program.
+        if role != "standalone server":
+            return BackendStatus(UNSUPPORTED, name, role, reason="not a standalone server")
+        if name not in ("tdbsam", "smbpasswd"):
+            return BackendStatus(UNSUPPORTED, name, role, reason="unsupported passdb backend")
         sync = _run(["testparm", "-s", "--parameter-name=unix password sync"]).strip().lower()
-        if sync not in ("no", "false", "0"):
-            return BackendStatus(UNSUPPORTED)
-        return BackendStatus(AVAILABLE, name)
+        if sync not in ("yes", "true", "1", "no", "false", "0"):
+            return BackendStatus(UNKNOWN, name, role, reason="unknown Unix password sync setting")
+        # Root local passdb operations never use the remote smbd password-change
+        # protocol. The global sync setting is reported, not changed.
+        return BackendStatus(AVAILABLE, name, role, sync in ("yes", "true", "1"))
     except SambaPassdbError:
-        return BackendStatus(UNKNOWN)
+        return BackendStatus(UNKNOWN, reason="Samba configuration query failed")
 
 
 def _name(username: str) -> str:
@@ -101,21 +106,40 @@ def _local_uid(username: str) -> int:
         raise SambaPassdbError("Cannot verify local system account.") from None
 
 
-def _read_account(username: str, backend: BackendStatus) -> AccountStatus:
-    if backend.state != AVAILABLE:
-        return AccountStatus(backend.state)
-    name = _name(username)
-    matches = []
-    # Full non-hash listing distinguishes an absent account from a command
-    # failure. Never use pdbedit -w (password hash export).
+def _account_rows() -> tuple[tuple[str, int], ...]:
+    """Non-hash passdb inventory; malformed/failed reads are not absence."""
+    rows = []
     for line in _run(["pdbedit", "-L"]).splitlines():
         if not line.strip():
             continue
         parts = line.split(":", 2)
-        if len(parts) != 3 or not parts[1].isdigit():
+        if len(parts) != 3 or not parts[1].isdigit() or not parts[0]:
             raise SambaPassdbError("Unexpected Samba account list.")
-        if parts[0].casefold() == name.casefold():
-            matches.append(parts)
+        rows.append((parts[0], int(parts[1])))
+    return tuple(rows)
+
+
+def list_account_uids() -> tuple[BackendStatus, dict[str, int]]:
+    """One bounded logical inventory for a user table; no per-user subprocesses."""
+    backend = inspect_backend()
+    if backend.state != AVAILABLE:
+        return backend, {}
+    try:
+        rows = _account_rows()
+        if len({name.casefold() for name, _ in rows}) != len(rows):
+            raise SambaPassdbError("Ambiguous Samba account list.")
+        return backend, dict(rows)
+    except SambaPassdbError:
+        return BackendStatus(UNKNOWN, backend.backend, backend.role,
+                             backend.unix_password_sync, "passdb inventory failed"), {}
+
+
+def _read_account(username: str, backend: BackendStatus) -> AccountStatus:
+    if backend.state != AVAILABLE:
+        return AccountStatus(backend.state, backend=backend.backend)
+    name = _name(username)
+    matches = [(candidate, uid) for candidate, uid in _account_rows()
+               if candidate.casefold() == name.casefold()]
     if not matches:
         return AccountStatus(ABSENT, backend=backend.backend)
     if len(matches) != 1 or matches[0][0] != name:
@@ -126,7 +150,7 @@ def _read_account(username: str, backend: BackendStatus) -> AccountStatus:
     if users != [name] or len(flags) != 1 or "U" not in flags[0] or any(x in flags[0] for x in "WSI"):
         raise SambaPassdbError("Cannot verify ordinary Samba account flags.")
     return AccountStatus(DISABLED if "D" in flags[0] else PRESENT,
-                         int(matches[0][1]), backend.backend)
+                         matches[0][1], backend.backend)
 
 
 def inspect_account(username: str) -> AccountStatus:
@@ -174,11 +198,11 @@ def change_password(username: str, password: str, *, expected_uid: int,
     before = _before(username, expected_uid, expected)
     if before.state not in (PRESENT, DISABLED):
         raise SambaPassdbError("Samba account does not exist; use create.")
-    _run(["smbpasswd", "-s", username], password=password)
+    _run(["smbpasswd", "-L", "-s", username], password=password)
     if before.state == DISABLED:
         after = inspect_account(username)
         if after.state == PRESENT and after.uid == expected_uid and after.backend == before.backend:
-            _run(["smbpasswd", "-d", username])
+            _run(["smbpasswd", "-L", "-d", username])
     return _verify(username, expected_uid, before.backend, before.state)
 
 

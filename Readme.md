@@ -2,7 +2,9 @@
 
 Soubor pomocných knihoven pro python, changelog viz git změny
 
-v1.2.67
+v1.2.68
+
+Local Samba passdb supports either global Unix password sync setting via explicit root-local mode; backend diagnostics and batched account inventory.
 
 Local Samba passdb lifecycle: explicit create/password update/delete for ordinary local system users; see [samba_passdb.md](samba_passdb.md). Optional Unix password hooks retain the previous lock state and report partial results.
 
