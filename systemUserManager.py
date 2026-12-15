@@ -100,6 +100,97 @@ def remove_user_group(username: str, group_name: str) -> bool:
     return True
 
 
+def _local_group_record(database: str, name: str) -> list[str]:
+    """Resolve the files NSS source only, not LDAP/AD or an arbitrary backend."""
+    try:
+        result = subprocess.run(
+            ["getent", "-s", "files", database, name],
+            check=True, capture_output=True, text=True, timeout=10,
+        )
+        records = [line.split(":") for line in result.stdout.splitlines()]
+        expected_fields = 7 if database == "passwd" else 4
+        if (
+            len(records) != 1 or len(records[0]) != expected_fields
+            or records[0][0] != name
+        ):
+            raise ValueError("Unexpected local account record")
+        return records[0]
+    except (OSError, subprocess.SubprocessError, ValueError) as exc:
+        raise SystemUserGroupError("Cannot verify local user/group record.") from exc
+
+
+def set_user_primary_group(
+    username: str, group_name: str, *, expected_uid: int,
+    expected_gid: int, expected_target_gid: int,
+) -> bool:
+    """Explicit local primary-GID change with identity and membership read-back.
+
+    This operation uses standard usermod -g semantics, including possible group
+    ownership changes inside the user's home. It does not recursively chgrp
+    outside that operation, create groups, or promise rollback of file ownership.
+    Caller owns policy (sudo, managed accounts, protected groups), confirmation
+    and runtime serialization. UID/GID 0, non-local records and stale identities
+    are always refused. Existing explicit supplementary membership is verified.
+    """
+    entry = _system_user_entry(username)
+    group = _system_group_entry(group_name)
+    if not all(
+        type(value) is int and value > 0
+        for value in (expected_uid, expected_gid, expected_target_gid)
+    ):
+        raise SystemUserGroupError("Refusing UID/GID 0 or invalid group identity.")
+    if (
+        entry.pw_uid != expected_uid or entry.pw_gid != expected_gid
+        or group.gr_gid != expected_target_gid
+    ):
+        raise SystemUserGroupError("Account or group identity changed.")
+    if not re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9_.-]{0,126}[$]?", entry.pw_name):
+        raise SystemUserGroupError("Invalid local account name.")
+    try:
+        local_user = _local_group_record("passwd", entry.pw_name)
+        local_group = _local_group_record("group", group.gr_name)
+        if (
+            (int(local_user[2]), int(local_user[3]), local_user[5])
+            != (entry.pw_uid, entry.pw_gid, entry.pw_dir)
+            or int(local_group[2]) != group.gr_gid
+        ):
+            raise SystemUserGroupError("Local and effective identities differ.")
+        if group.gr_gid == entry.pw_gid:
+            return False
+        memberships = frozenset(
+            (g.gr_name, g.gr_gid) for g in grp.getgrall()
+            if entry.pw_name in g.gr_mem
+        )
+        # Numeric GID and an explicitly validated username are passed as argv.
+        subprocess.run(
+            ["usermod", "-g", str(group.gr_gid), entry.pw_name],
+            check=True, capture_output=True, text=True,
+        )
+        after = _system_user_entry(entry.pw_name)
+        after_local = _local_group_record("passwd", entry.pw_name)
+        after_memberships = frozenset(
+            (g.gr_name, g.gr_gid) for g in grp.getgrall()
+            if entry.pw_name in g.gr_mem
+        )
+        # shadow-utils may remove a redundant explicit membership of the new
+        # primary GID. Verify that every other explicit membership is unchanged.
+        if (
+            after.pw_uid != entry.pw_uid or after.pw_gid != group.gr_gid
+            or after.pw_dir != entry.pw_dir
+            or (int(after_local[2]), int(after_local[3]), after_local[5])
+            != (entry.pw_uid, group.gr_gid, entry.pw_dir)
+            or {g for g in after_memberships if g[1] != group.gr_gid}
+            != {g for g in memberships if g[1] != group.gr_gid}
+            or _system_group_entry(group.gr_name).gr_gid != group.gr_gid
+        ):
+            raise SystemUserGroupError("Primary group change could not be verified; inspect live account.")
+        return True
+    except (OSError, subprocess.SubprocessError, ValueError) as exc:
+        raise SystemUserGroupError(
+            "Primary group change failed; inspect live account and home ownership."
+        ) from exc
+
+
 class SystemUserLifecycleError(RuntimeError):
     """Raised when a non-interactive system-user lifecycle step is unsafe."""
 
