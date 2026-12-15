@@ -182,7 +182,10 @@ class PagedSelectTests(unittest.TestCase):
             menu.set_filter(None)  # no matches
             menu.onShowMenu()
             self.assertEqual(menu.pages, 1)
-            self.assertFalse(menu.menu[0].enabled)
+            self.assertFalse(menu.menu[0].choice)
+            self.assertIsNone(menu.menu[0].onSelect)
+            self.assertIsNone(menu.accept(menu.menu[0]))
+            self.assertIsNone(menu.accepted)
             menu.set_filter(None)  # clear
             menu.onShowMenu()
             self.assertEqual(menu.pages, 2)
