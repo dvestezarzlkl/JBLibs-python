@@ -2,7 +2,9 @@
 
 Soubor pomocných knihoven pro python, changelog viz git změny
 
-v1.2.65
+v1.2.66
+
+`session_ack.build_ssh_ack_commands()` renders advisory copy/paste commands for a fresh SSH transport, with real ports, non-loopback IPv4/IPv6 addresses, optional current endpoint preference and caller-selected authentication paths. It disables multiplexing, adds sudo for non-root, and never executes SSH or changes ACK validation. `getInterfaces()` preserves its legacy single-address fields and additionally exposes `ipv4_addresses`/`ipv6_addresses`.
 
 Menu information rows use `c_menu_item(text)` without a shortcut. Disabled actions no longer show an automatic OFF marker; the application supplies the actual concise status. Dynamic menu sizing is unchanged. `select()` additionally accepts choice-less `c_menu_item(text)` information rows alongside `select_item` choices; those rows participate in filtering but cannot be returned as an accepted choice. `systemUserManager.set_user_primary_group` changes an explicitly confirmed local primary GID with identity and membership verification; standard usermod home ownership effects apply.
 

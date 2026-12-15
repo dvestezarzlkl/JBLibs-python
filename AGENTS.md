@@ -22,6 +22,8 @@
 
 ## Versioning and verification
 
+- Fresh-SSH ACK copy/paste commands use `session_ack.build_ssh_ack_commands()` with the same `get_ssh_ports()` and `getInterfaces()` discovery; keep the standalone remote command fallback. This is display-only, disables multiplexing and never weakens token, fresh-transport or rollback checks. Preserve legacy interface fields and expose all address candidates separately.
+
 - When a source file has its own `__VERSION__`/version marker, update it for behavior changes according to compatibility impact.
 - Whole-account emergency revocation must use `expire_system_user()` (`usermod --expiredate 1`) before cleanup; `passwd -l`/password lock is not an account-disable primitive because public-key authentication can remain usable. The helper is idempotent for a missing account and must refuse UID0.
 - Short-lived account cleanup that needs TTL to end existing interactive access should compose `terminate_system_user_sessions()` after whole-account expiry and before user deletion. The helper must terminate logind session scope first when available, then verify the account UID owns no remaining processes; UID0 always fails closed. Keep this generic lifecycle primitive in JBLibs rather than duplicating `loginctl`/`pkill` in consumers.

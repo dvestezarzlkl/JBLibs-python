@@ -35,6 +35,8 @@ class c_interface:
     ipv4:str=""
     ipv6:str=""
     mac:str=""
+    ipv4_addresses:tuple[str, ...]=()
+    ipv6_addresses:tuple[str, ...]=()
 
     def __repr__(self):
         return f"interface: {self.name}, ipv4: {self.ip}, ipv6: {self.ipv6}, mac: {self.mac}"
@@ -760,8 +762,10 @@ def getInterfaces(noLoop:bool=True)->List[c_interface]:
         for addr in addrs:
             if addr.family == socket.AF_INET:  # IPv4 address
                 item.ipv4 = addr.address
+                item.ipv4_addresses += (addr.address,)
             elif addr.family == socket.AF_INET6:  # IPv6 address
                 item.ipv6 = addr.address
+                item.ipv6_addresses += (addr.address,)
             elif addr.family == psutil.AF_LINK:  # MAC address (Linux specific)
                 item.mac = addr.address
 

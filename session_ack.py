@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from dataclasses import asdict, dataclass
 from hashlib import sha256
+from ipaddress import ip_address
 import hmac
 import json
 import os
@@ -161,6 +162,120 @@ def current_authenticated_user(
         return pwd.getpwuid(uid).pw_name
     except KeyError:
         return ""
+
+
+def ssh_ack_remote_command(username: str, remote_args: tuple[str, ...]) -> str:
+    """Render a root-only ACK command for display, never execute it."""
+    if not remote_args or any(
+        not re.fullmatch(r"[A-Za-z0-9_./=:+-]+", arg) for arg in remote_args
+    ) or remote_args[0].startswith("-"):
+        raise SessionAckError("Unsafe SSH acknowledgement command.")
+    return " ".join((() if username == "root" else ("sudo",)) + remote_args)
+
+
+def build_ssh_ack_commands(
+    username: str,
+    remote_args: tuple[str, ...],
+    *,
+    ports=None,
+    interfaces=None,
+    auth_variants: tuple[tuple[str, tuple[str, ...]], ...] = (("SSH", ()),),
+    session: SessionInfo | None = None,
+) -> tuple[tuple[str, str], ...]:
+    """Build advisory, copy/paste SSH one-liners for a new transport.
+
+    Preserve the caller's authentication variants, use every usable IPv4/IPv6
+    interface address, and prefer the known current server endpoint.  Never
+    execute SSH or change ACK authorization.  Missing discovery leaves the
+    caller's standalone remote command available as a fallback.
+    """
+    if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_.-]*", username):
+        return ()
+    remote = ssh_ack_remote_command(username, remote_args)
+    if ports is None:
+        from .ssh_security import get_ssh_ports
+        try:
+            ports = get_ssh_ports()
+        except Exception:
+            ports = ()
+    if interfaces is None:
+        from .helper import getInterfaces
+        try:
+            interfaces = getInterfaces()
+        except Exception:
+            interfaces = ()
+    valid_ports = tuple(dict.fromkeys(
+        port for port in ports if type(port) is int and 1 <= port <= 65535
+    ))
+    addresses: dict[str, str] = {}
+
+    def add_address(raw: str, label: str) -> str | None:
+        if "%" in raw:
+            return None  # Remote link-local zone identifiers are client-specific.
+        try:
+            address = ip_address(raw)
+        except ValueError:
+            return None
+        if (
+            address.is_loopback or address.is_unspecified
+            or address.is_link_local or address.is_multicast
+        ):
+            return None
+        value = str(address)
+        addresses.setdefault(value, label)
+        return value
+
+    for interface in interfaces:
+        name = str(getattr(interface, "name", "") or "").strip()
+        if not re.fullmatch(r"[A-Za-z0-9_.:@-]+", name):
+            continue
+        for family in ("ipv4", "ipv6"):
+            values = getattr(interface, family + "_addresses", ()) or (
+                getattr(interface, family, ""),
+            )
+            for raw in values:
+                add_address(str(raw or "").strip(), name)
+
+    endpoints: dict[tuple[str, int], str] = {}
+    if session is not None:
+        fields = session.ssh_connection.split()
+        if len(fields) == 4:
+            try:
+                port = int(fields[3])
+            except ValueError:
+                port = 0
+            if 1 <= port <= 65535 and (not valid_ports or port in valid_ports):
+                address = add_address(fields[2], "SSH")
+                if address:
+                    endpoints[(address, port)] = addresses[address]
+    for address, label in addresses.items():
+        for port in valid_ports:
+            endpoints.setdefault((address, port), label)
+
+    rows: list[tuple[str, str]] = []
+    for (address, port), label in endpoints.items():
+        for variant, options in auth_variants:
+            # Only the existing authentication-selection options are supported.
+            if len(options) % 2 or any(
+                flag != "-o" or value not in {
+                    "PubkeyAuthentication=no",
+                    "PreferredAuthentications=keyboard-interactive",
+                    "PreferredAuthentications=publickey",
+                }
+                for flag, value in zip(options[::2], options[1::2])
+            ):
+                continue
+            row_label = label
+            if len(valid_ports) > 1:
+                row_label += f":{port}"
+            if len(auth_variants) > 1:
+                row_label += f" / {variant}"
+            parts = [
+                "ssh", "-t", "-o", "ControlMaster=no", "-o", "ControlPath=none",
+                *options, "-p", str(port), f"{username}@{address}", f'"{remote}"',
+            ]
+            rows.append((row_label, " ".join(parts)))
+    return tuple(rows)
 
 
 def _normalize_token(token: str) -> str:
