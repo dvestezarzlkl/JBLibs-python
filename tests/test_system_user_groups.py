@@ -148,7 +148,8 @@ class SystemUserGroupTests(unittest.TestCase):
         for uid, gid, target_gid in ((0, 1000, 2000), (1001, 0, 2000),
                                      (1001, 1000, 0), (1002, 1000, 2000),
                                      (1001, 1001, 2000), (1001, 1000, 2001)):
-            with self.subTest(uid=uid, gid=gid, target_gid=target_gid), (
+            with (
+                self.subTest(uid=uid, gid=gid, target_gid=target_gid),
                 patch.object(users.pwd, "getpwnam", return_value=before),
                 patch.object(users.grp, "getgrnam", return_value=target),
                 patch.object(users.subprocess, "run") as run,
