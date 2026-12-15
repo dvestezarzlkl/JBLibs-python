@@ -28,8 +28,8 @@
     },
     {
       "path": "systemUserManager.py",
-      "old": "        pwd = get_pwd_confirm(f\"{TXT_SSH_MNG_005}: \")",
-      "new": "        if before_create is not None:\n            if error := before_create(username):\n                return error\n        pwd = get_pwd_confirm(f\"{TXT_SSH_MNG_005}: \")",
+      "old": "\n        pwd = get_pwd_confirm(f\"{TXT_SSH_MNG_005}: \")\n",
+      "new": "\n        if before_create is not None:\n            if error := before_create(username):\n                return error\n        pwd = get_pwd_confirm(f\"{TXT_SSH_MNG_005}: \")\n",
       "expected": 1
     },
     {
@@ -48,6 +48,12 @@
       "path": "systemUserManager.py",
       "old": "        print(TXT_SSH_MNG_033.format(name=username))",
       "new": "        if after_password is not None:\n            if error := after_password(username, pwd):\n                return error\n        print(TXT_SSH_MNG_033.format(name=username))",
+      "expected": 1
+    },
+    {
+      "path": "tests/test_system_user_password.py",
+      "old": "    def test_change_password_does_not_lock_previously_unlocked_user(self):",
+      "new": "    def test_password_hook_only_after_success_and_lock_restore(self):\n        events = []\n        def hook(username, password):\n            events.append((username, password))\n            return \"partial result\"\n        with (\n            patch(\"libs.JBLibs.ssh_security.password_state\", return_value=SimpleNamespace(locked=True)),\n            patch(\"libs.JBLibs.systemUserManager.get_pwd_confirm\", return_value=\"fixture\"),\n            patch(\"libs.JBLibs.systemUserManager.userExists\", return_value=True),\n            patch(\"libs.JBLibs.systemUserManager.subprocess.run\") as run,\n            patch(\"libs.JBLibs.systemUserManager.anyKey\"),\n        ):\n            self.assertEqual(sshMng.changeSystemUserPwd(\"alice\", after_password=hook), \"partial result\")\n            self.assertEqual(events, [(\"alice\", \"fixture\")])\n            self.assertEqual(run.call_args.args[0], [\"passwd\", \"-l\", \"alice\"])\n            run.side_effect = subprocess.CalledProcessError(1, [\"chpasswd\"])\n            events.clear()\n            self.assertIsNotNone(sshMng.changeSystemUserPwd(\"alice\", after_password=hook))\n            self.assertEqual(events, [])\n\n    def test_change_password_does_not_lock_previously_unlocked_user(self):",
       "expected": 1
     }
   ]
