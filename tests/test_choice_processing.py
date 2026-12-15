@@ -202,7 +202,8 @@ class PagedSelectTests(unittest.TestCase):
             result = input_module.select("Groups", items, itemsOnPage=25)
         self.assertEqual(result.item.choice, "50")
         self.assertEqual(result.item.data, ("group", 49))
-        progress.assert_called_once_with(input_module.TXT_PROCESSING_CHOICE, "group-49")
+        self.assertEqual(result.item.label.strip(), "group-49")
+        progress.assert_called_once_with(input_module.TXT_PROCESSING_CHOICE, result.item.label)
 
     def test_keyboard_navigation_filter_and_accept_using_existing_menu(self):
         def refresh(menu, _choice, _first=False):
@@ -225,7 +226,8 @@ class PagedSelectTests(unittest.TestCase):
             result = input_module.select("Groups", self.make_items(), itemsOnPage=25)
         self.assertEqual(result.item.choice, "49")
         self.assertEqual(result.item.data, ("group", 48))
-        progress.assert_called_once_with(input_module.TXT_PROCESSING_CHOICE, "group-48")
+        self.assertEqual(result.item.label.strip(), "group-48")
+        progress.assert_called_once_with(input_module.TXT_PROCESSING_CHOICE, result.item.label)
 
     def test_cancel_does_not_return_highlight_or_emit_feedback(self):
         def run(menu):
