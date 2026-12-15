@@ -17,6 +17,53 @@ from libs.JBLibs.session_ack import (
 
 
 class SessionAckTests(unittest.TestCase):
+    def test_ack_one_liner_all_addresses_and_new_transport(self):
+        from types import SimpleNamespace
+        from libs.JBLibs.session_ack import build_ssh_ack_commands
+
+        interfaces = [
+            SimpleNamespace(
+                name="eth0", ipv4="192.0.2.2", ipv6="fe80::1%eth0",
+                ipv4_addresses=("192.0.2.2", "192.0.2.3"),
+                ipv6_addresses=("2001:db8::2", "fe80::1%eth0"),
+            ),
+            SimpleNamespace(name="lo", ipv4="127.0.0.1", ipv6="::1"),
+        ]
+        rows = build_ssh_ack_commands(
+            "alice", ("sys_apps", "ufw", "AABBCCDD"),
+            ports=(2222,), interfaces=interfaces,
+            session=SessionInfo("192.0.2.8 41000 192.0.2.3 2222"),
+        )
+        self.assertEqual(len(rows), 3)
+        self.assertIn("alice@192.0.2.3", rows[0][1])
+        self.assertTrue(any("alice@2001:db8::2" in cmd for _, cmd in rows))
+        for _, cmd in rows:
+            self.assertIn("ssh -t -o ControlMaster=no -o ControlPath=none", cmd)
+            self.assertIn('-p 2222 ', cmd)
+            self.assertTrue(cmd.endswith('"sudo sys_apps ufw AABBCCDD"'))
+            self.assertNotIn("fe80", cmd)
+
+    def test_ack_one_liner_root_fallback_and_profile(self):
+        from libs.JBLibs.session_ack import build_ssh_ack_commands
+
+        rows = build_ssh_ack_commands(
+            "root", ("sys_apps", "ssh-ack", "AABBCCDD"),
+            ports=(), interfaces=(),
+            session=SessionInfo("192.0.2.8 41000 2001:db8::2 2222"),
+            auth_variants=(("KEY", ("-o", "PreferredAuthentications=publickey")),),
+        )
+        self.assertEqual(len(rows), 1)
+        self.assertIn("root@2001:db8::2", rows[0][1])
+        self.assertIn("PreferredAuthentications=publickey", rows[0][1])
+        self.assertTrue(rows[0][1].endswith('"sys_apps ssh-ack AABBCCDD"'))
+        self.assertEqual(build_ssh_ack_commands(
+            "root", ("sys_apps", "ufw", "AABBCCDD"), ports=(), interfaces=(),
+        ), ())
+        self.assertEqual(build_ssh_ack_commands(
+            "root;evil", ("sys_apps", "ufw", "AABBCCDD"), ports=(22,),
+            interfaces=(),
+        ), ())
+
     @staticmethod
     def _origin():
         return {
