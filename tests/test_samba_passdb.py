@@ -71,3 +71,17 @@ class SambaPassdbTests(unittest.TestCase):
                 s._run(["smbpasswd", "-s", "alice"], password="fixture")
             self.assertNotIn("fixture", str(exc.exception))
             self.assertIsNone(exc.exception.__cause__)
+
+    def test_uid_mismatch_and_absent_delete_never_mutate(self):
+        with patch.object(s, "_local_uid", return_value=1002), patch.object(s, "_run") as run:
+            with self.assertRaises(s.SambaPassdbError):
+                s.delete_account("alice", expected_uid=1001, expected=self.present)
+            run.assert_not_called()
+        with patch.object(s, "_local_uid", return_value=1001), patch.object(s, "inspect_account", return_value=self.absent), patch.object(s, "_run") as run:
+            self.assertEqual(s.delete_account("alice", expected_uid=1001, expected=self.absent), self.absent)
+            run.assert_not_called()
+
+    def test_readback_failure_is_not_reported_as_success(self):
+        with patch.object(s, "_local_uid", return_value=1001), patch.object(s, "inspect_account", side_effect=[self.absent, self.absent]), patch.object(s, "_run"):
+            with self.assertRaises(s.SambaPassdbError):
+                s.create_account("alice", "fixture", expected_uid=1001, expected=self.absent)
