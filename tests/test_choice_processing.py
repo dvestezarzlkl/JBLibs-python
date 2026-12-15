@@ -271,6 +271,34 @@ class PagedSelectTests(unittest.TestCase):
         self.assertEqual(result.item.data, 7)
         self.assertIs(outer._c_menu__regKeys[key], original)
 
+    def test_information_rows_filter_but_cannot_be_accepted(self):
+        info = c_menu_module.c_menu_item("protected team")
+        choice = input_module.select_item("ordinary team", data=42)
+
+        def run(menu):
+            menu.onShowMenu()
+            self.assertIsNone(menu.menu[0].onSelect)
+            self.assertIsNone(menu.accept(menu.menu[0]))
+            self.assertIsNone(menu.accepted)
+            menu.set_filter(None)
+            menu.onShowMenu()
+            self.assertEqual(menu.menu[0].label.strip(), "protected team")
+            self.assertFalse(menu.menu[0].choice)
+            self.assertIsNone(menu.menu[0].onSelect)
+            menu.set_filter(None)
+            menu.onShowMenu()
+            menu.accept(menu.menu[1])
+
+        with (
+            patch.object(c_menu_module.c_menu, "run", run),
+            patch.object(input_module, "get_input", side_effect=["protected", ""]),
+            patch.object(input_module, "reset"),
+            patch.object(input_module, "print_processing_status"),
+        ):
+            result = input_module.select("Groups", [info, choice], itemsOnPage=25)
+        self.assertEqual(result.item.data, 42)
+        self.assertIsNone(info.onSelect)
+
     def test_invalid_page_size_does_not_change_legacy_input(self):
         for size in (-1, 101, True, "25"):
             with self.subTest(size=size), self.assertRaises(ValueError):
