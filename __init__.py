@@ -1,4 +1,6 @@
-__version__ = "1.2.63"
+__version__ = "1.2.64"
+
+# 1.2.64: optional select() pagination/filter; instance-local c_menu keys
 
 # 1.2.63: add verified systemd reset-failed recovery primitive
 # 1.2.62: add safe transactional managed-file/directory primitives

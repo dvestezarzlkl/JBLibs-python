@@ -2,6 +2,8 @@
 
 ## Shared terminal interaction contract
 
+- Long generic choice lists opt into `input.select(..., itemsOnPage=N)`; use its existing `c_menu` pagination/filter flow rather than a new input API. `0` preserves old behavior; stable choice/data across pages, cancel never returns a navigation item, and menu key bindings are instance-local.
+
 - `c_menu`, `input.py` and `term.py` are shared framework code. Fix generic terminal/menu/input behavior here, not separately in each consumer.
 - A valid accepted menu/choice action that can hand control to application work must provide immediate visible feedback before the application callback starts. This prevents repeated key presses while a slow action is already running.
 - Use the shared processing-feedback contract instead of hand-written `print("working...")` messages:
