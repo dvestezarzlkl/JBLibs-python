@@ -49,48 +49,6 @@
       "old": "v1.2.64\n",
       "new": "v1.2.65\n\nMenu information rows use `c_menu_item(text)` without a shortcut. Disabled actions no longer show an automatic OFF marker; the application supplies the actual concise status. Dynamic menu sizing is unchanged.\n",
       "expected": 1
-    },
-    {
-      "path": ".github/workflows/test-desired-state.yml",
-      "old": "1.2.64",
-      "new": "1.2.65",
-      "expected": 1
-    },
-    {
-      "path": ".github/workflows/test-fs-utils.yml",
-      "old": "1.2.64",
-      "new": "1.2.65",
-      "expected": 1
-    },
-    {
-      "path": ".github/workflows/test-managed-fs.yml",
-      "old": "1.2.64",
-      "new": "1.2.65",
-      "expected": 1
-    },
-    {
-      "path": ".github/workflows/test-sftp-rw-reconcile.yml",
-      "old": "1.2.64",
-      "new": "1.2.65",
-      "expected": 1
-    },
-    {
-      "path": ".github/workflows/test-ssh-authorized-keys.yml",
-      "old": "1.2.64",
-      "new": "1.2.65",
-      "expected": 1
-    },
-    {
-      "path": ".github/workflows/test-ssh-login-history.yml",
-      "old": "1.2.64",
-      "new": "1.2.65",
-      "expected": 1
-    },
-    {
-      "path": ".github/workflows/test-systemd-service.yml",
-      "old": "1.2.64",
-      "new": "1.2.65",
-      "expected": 1
     }
   ]
 }
