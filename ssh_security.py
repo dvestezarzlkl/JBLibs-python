@@ -72,7 +72,8 @@ class AdminAccountState:
 
 def _run(args: list[str], *, timeout: int = 10) -> subprocess.CompletedProcess[str]:
     return subprocess.run(
-        args, text=True, capture_output=True, check=False, timeout=timeout
+        args, text=True, capture_output=True, check=False, timeout=timeout,
+        env=dict(os.environ, LC_ALL="C", LANG="C", LANGUAGE="C"),
     )
 
 
@@ -222,11 +223,26 @@ def effective_sudo(username: str) -> bool | None:
         result = _run(["sudo", "-n", "-l", "-U", username])
     except (OSError, subprocess.SubprocessError):
         return None
-    if result.returncode == 0:
-        return True
-    text = ((result.stdout or "") + "\n" + (result.stderr or "")).lower()
-    if "not allowed to run sudo" in text or "is not in the sudoers" in text:
+    # List mode can exit 0 even when the queried user is explicitly denied
+    # (observed with sudo 1.9.15p5). Interpret a precise denial BEFORE success.
+    # An error, ambiguous denial, or empty response is never proof of absence.
+    if result.returncode not in (0, 1):
+        return None
+    lines = [line.strip() for line in
+             ((result.stdout or "") + "\n" + (result.stderr or "")).splitlines()
+             if line.strip()]
+    name = re.escape(username)
+    denial = re.compile(
+        rf"(?i)(?:user {name} is not allowed to run sudo on .+|"
+        rf"(?:sorry, )?user {name} may not run sudo on .+|"
+        rf"(?:user )?{name} is not in the sudoers file\.?(?:  This incident will be reported\.)?)"
+    )
+    if len(lines) == 1 and denial.fullmatch(lines[0]):
         return False
+    if any(denial.fullmatch(line) for line in lines):
+        return None
+    if result.returncode == 0 and lines:
+        return True
     return None
 
 

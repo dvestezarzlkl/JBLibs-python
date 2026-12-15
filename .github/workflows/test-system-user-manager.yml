@@ -16,6 +16,7 @@ on:
       - "tests/test_system_user_lifecycle.py"
       - "tests/test_session_ack.py"
       - "tests/test_ssh_security.py"
+      - "tests/test_effective_sudo_real.py"
       - ".github/workflows/test-system-user-manager.yml"
   push:
     branches:
@@ -34,6 +35,7 @@ on:
       - "tests/test_system_user_lifecycle.py"
       - "tests/test_session_ack.py"
       - "tests/test_ssh_security.py"
+      - "tests/test_effective_sudo_real.py"
       - ".github/workflows/test-system-user-manager.yml"
 
 permissions:
@@ -60,3 +62,14 @@ jobs:
         run: PYTHONPATH=/tmp/jblibs-test python -m py_compile systemUserManager.py samba_passdb.py tests/test_samba_passdb.py session_ack.py ssh_security.py tests/test_system_user_shell.py tests/test_system_user_password.py tests/test_system_user_groups.py tests/test_system_user_lifecycle.py tests/test_session_ack.py tests/test_ssh_security.py
       - name: Run SSH system-user tests
         run: PYTHONPATH=/tmp/jblibs-test python -m unittest -v tests.test_samba_passdb tests.test_system_user_shell tests.test_system_user_password tests.test_system_user_groups tests.test_system_user_lifecycle tests.test_session_ack tests.test_ssh_security
+
+      - name: Verify actual sudo policy in isolated Ubuntu
+        run: |
+          docker run -d --name jb-sudo-test -v "$GITHUB_WORKSPACE:/work/libs/JBLibs:ro" ubuntu:24.04 sleep infinity
+          docker exec jb-sudo-test sh -ec 'apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends sudo python3'
+          docker exec jb-sudo-test sh -ec 'useradd -M -s /usr/sbin/nologin jb_sudo_denied; useradd -M -s /usr/sbin/nologin jb_sudo_granted; printf "%s\n" "jb_sudo_granted ALL=(root) /usr/bin/true" >/etc/sudoers.d/jb-sudo-ci; chmod 0440 /etc/sudoers.d/jb-sudo-ci; visudo -c'
+          docker exec jb-sudo-test sh -c 'LC_ALL=C sudo -n -l -U jb_sudo_denied; echo "denied probe exit=$?"'
+          docker exec -e PYTHONPATH=/work -e JBLIBS_TEST_REAL_SUDO=1 -w /work/libs/JBLibs jb-sudo-test python3 -m unittest -v tests.test_effective_sudo_real
+      - name: Remove isolated sudo fixture
+        if: always()
+        run: docker rm -f jb-sudo-test || true
