@@ -1,0 +1,54 @@
+{
+  "version": 1,
+  "commit_message": "Support non-selectable information in the shared selector",
+  "replacements": [
+    {
+      "path": "input.py",
+      "old": "__VERSION__ = \"3.3.0\"",
+      "new": "__VERSION__ = \"3.3.1\"",
+      "expected": 1
+    },
+    {
+      "path": "input.py",
+      "old": "            - class c_menu_title_label - vytváří se centrovaný text bez výběru",
+      "new": "            - class c_menu_title_label - vytváří se centrovaný text bez výběru\n            - c_menu_item bez choice a callbacku - informační řádek, nikdy se nevrací jako výběr",
+      "expected": 1
+    },
+    {
+      "path": "input.py",
+      "old": "        elif isinstance(items[i], c_menu_title_label):\n            menuItems.append( items[i] )\n        else:\n            raise ValueError(f\"Item at index {i} is not instance of select_item\")",
+      "new": "        elif isinstance(items[i], c_menu_title_label):\n            menuItems.append( items[i] )\n        elif (\n            isinstance(items[i], c_menu_item)\n            and not items[i].choice and items[i].onSelect is None\n            and items[i].onAfterSelect is None\n        ):\n            menuItems.append(items[i])\n        else:\n            raise ValueError(f\"Item at index {i} is not a selection or informational row\")",
+      "expected": 1
+    },
+    {
+      "path": "input.py",
+      "old": "                    if isinstance(row, c_menu_item) and not isinstance(row, c_menu_title_label):\n                        row.onSelect = self.accept",
+      "new": "                    if isinstance(row, c_menu_item) and row.enabled and row.choice:\n                        row.onSelect = self.accept",
+      "expected": 1
+    },
+    {
+      "path": "input.py",
+      "old": "            def accept(self, item):\n                self.accepted = item\n                return onSelReturn(endMenu=True)",
+      "new": "            def accept(self, item):\n                if not item.enabled or not item.choice:\n                    return None\n                self.accepted = item\n                return onSelReturn(endMenu=True)",
+      "expected": 1
+    },
+    {
+      "path": "input.py",
+      "old": "self.menu.append(c_menu_item(TXT_SELECT_NO_MATCHES, enabled=False))",
+      "new": "self.menu.append(c_menu_item(TXT_SELECT_NO_MATCHES))",
+      "expected": 1
+    },
+    {
+      "path": "tests/test_choice_processing.py",
+      "old": "    def test_invalid_page_size_does_not_change_legacy_input(self):",
+      "new": "    def test_information_rows_filter_but_cannot_be_accepted(self):\n        info = c_menu_module.c_menu_item(\"protected team\")\n        choice = input_module.select_item(\"ordinary team\", data=42)\n\n        def run(menu):\n            menu.onShowMenu()\n            self.assertIsNone(menu.menu[0].onSelect)\n            self.assertIsNone(menu.accept(menu.menu[0]))\n            self.assertIsNone(menu.accepted)\n            menu.set_filter(None)\n            menu.onShowMenu()\n            self.assertEqual(menu.menu[0].label.strip(), \"protected team\")\n            self.assertFalse(menu.menu[0].choice)\n            self.assertIsNone(menu.menu[0].onSelect)\n            menu.set_filter(None)\n            menu.onShowMenu()\n            menu.accept(menu.menu[1])\n\n        with (\n            patch.object(c_menu_module.c_menu, \"run\", run),\n            patch.object(input_module, \"get_input\", side_effect=[\"protected\", \"\"]),\n            patch.object(input_module, \"reset\"),\n            patch.object(input_module, \"print_processing_status\"),\n        ):\n            result = input_module.select(\"Groups\", [info, choice], itemsOnPage=25)\n        self.assertEqual(result.item.data, 42)\n        self.assertIsNone(info.onSelect)\n\n    def test_invalid_page_size_does_not_change_legacy_input(self):",
+      "expected": 1
+    },
+    {
+      "path": "Readme.md",
+      "old": "Dynamic menu sizing is unchanged.",
+      "new": "Dynamic menu sizing is unchanged. `select()` additionally accepts choice-less `c_menu_item(text)` information rows alongside `select_item` choices; those rows participate in filtering but cannot be returned as an accepted choice. `systemUserManager.set_user_primary_group` changes an explicitly confirmed local primary GID with identity and membership verification; standard usermod home ownership effects apply.",
+      "expected": 1
+    }
+  ]
+}
