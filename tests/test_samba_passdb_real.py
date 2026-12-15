@@ -2,6 +2,7 @@
 import os
 import pwd
 import secrets
+from pathlib import Path
 import subprocess
 import unittest
 
@@ -14,7 +15,16 @@ class RealSambaPassdbTests(unittest.TestCase):
         username = "jb_samba_ci_user"
         uid = pwd.getpwnam(username).pw_uid
         self.assertEqual(os.geteuid(), 0)
-        self.assertEqual(s.inspect_backend(), s.BackendStatus(s.AVAILABLE, "tdbsam"))
+        backend = s.inspect_backend()
+        self.assertEqual(backend.state, s.AVAILABLE)
+        self.assertEqual(backend.backend, "tdbsam")
+        self.assertEqual(backend.role, "standalone server")
+        self.assertEqual(backend.unix_password_sync, os.environ["JBLIBS_TEST_SAMBA_SYNC"] == "yes")
+        def shadow():
+            return subprocess.check_output(["getent", "shadow", username])
+        unix_before = shadow()
+        self.assertTrue(unix_before.split(b":", 2)[1].startswith((b"!", b"*")))
+        config_before = Path("/etc/samba/smb.conf").read_bytes()
         before = s.inspect_account(username)
         self.assertEqual(before.state, s.ABSENT)
         try:
@@ -31,5 +41,7 @@ class RealSambaPassdbTests(unittest.TestCase):
             deleted = s.delete_account(username, expected_uid=uid, expected=still_disabled)
             self.assertEqual(deleted.state, s.ABSENT)
             self.assertEqual(pwd.getpwnam(username).pw_uid, uid)
+            self.assertTrue(shadow() == unix_before, "Local Samba lifecycle changed Unix shadow")
+            self.assertTrue(Path("/etc/samba/smb.conf").read_bytes() == config_before, "Samba configuration changed")
         finally:
             subprocess.run(["pdbedit", "-x", "-u", username], capture_output=True)

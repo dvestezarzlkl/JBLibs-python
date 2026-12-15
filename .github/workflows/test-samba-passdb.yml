@@ -22,6 +22,10 @@ permissions:
 jobs:
   real-passdb:
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        sync: ['no', 'yes']
     steps:
       - uses: actions/checkout@v6
       - uses: actions/setup-python@v6
@@ -35,12 +39,12 @@ jobs:
           sudo systemctl stop smbd nmbd || true
       - name: Configure disposable standalone Samba fixture
         run: |
-          printf '%s\n' '[global]' 'server role = standalone server' 'workgroup = WORKGROUP' 'passdb backend = tdbsam' 'unix password sync = no' 'pam password change = no' | sudo tee /etc/samba/smb.conf >/dev/null
+          printf '%s\n' '[global]' 'server role = standalone server' 'workgroup = WORKGROUP' 'passdb backend = tdbsam' 'unix password sync = ${{ matrix.sync }}' 'pam password change = yes' 'passwd program = /bin/false' | sudo tee /etc/samba/smb.conf >/dev/null
           sudo useradd -M -s /usr/sbin/nologin jb_samba_ci_user
           mkdir -p /tmp/jblibs-test/libs log
           ln -s "$GITHUB_WORKSPACE" /tmp/jblibs-test/libs/JBLibs
       - name: Exercise actual Samba account lifecycle on disposable runner
-        run: sudo -n env PYTHONPATH=/tmp/jblibs-test JBLIBS_TEST_REAL_SAMBA=1 "$(command -v python)" -m unittest -v tests.test_samba_passdb_real
+        run: sudo -n env PYTHONPATH=/tmp/jblibs-test JBLIBS_TEST_REAL_SAMBA=1 JBLIBS_TEST_SAMBA_SYNC=${{ matrix.sync }} "$(command -v python)" -m unittest -v tests.test_samba_passdb_real
       - name: Clean test account
         if: always()
         run: |
