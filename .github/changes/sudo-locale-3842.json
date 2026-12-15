@@ -1,0 +1,42 @@
+{
+  "version": 1,
+  "commit_message": "Normalize read-only sudo probes and preserve unknown state (#3842)",
+  "replacements": [
+    {
+      "path": "ssh_security.py",
+      "old": "        args, text=True, capture_output=True, check=False, timeout=timeout\n",
+      "new": "        args, text=True, capture_output=True, check=False, timeout=timeout,\n        env=dict(os.environ, LC_ALL=\"C\", LANG=\"C\", LANGUAGE=\"C\"),\n",
+      "expected": 1
+    },
+    {
+      "path": "ssh_security.py",
+      "old": "    text = ((result.stdout or \"\") + \"\\n\" + (result.stderr or \"\")).lower()\n    if \"not allowed to run sudo\" in text or \"is not in the sudoers\" in text:\n        return False\n    return None",
+      "new": "    # sudo -l has status 1 both for a policy denial and for errors. Only an\n    # explicit denial of this exact account in the deterministic C locale\n    # proves lack of effective permissions. Do not treat other errors as N.\n    if result.returncode != 1:\n        return None\n    lines = [line.strip() for line in\n             ((result.stdout or \"\") + \"\\n\" + (result.stderr or \"\")).splitlines()\n             if line.strip()]\n    name = re.escape(username)\n    denial = re.compile(\n        rf\"(?i)(?:user {name} is not allowed to run sudo on .+|\"\n        rf\"(?:sorry, )?user {name} may not run sudo on .+|\"\n        rf\"(?:user )?{name} is not in the sudoers file\\.?(?:  This incident will be reported\\.)?)\"\n    )\n    if len(lines) == 1 and denial.fullmatch(lines[0]):\n        return False\n    return None",
+      "expected": 1
+    },
+    {
+      "path": "__init__.py",
+      "old": "__version__ = \"1.2.68\"",
+      "new": "__version__ = \"1.2.69\"",
+      "expected": 1
+    },
+    {
+      "path": "Readme.md",
+      "old": "v1.2.68",
+      "new": "v1.2.69\n\nSSH security: locale-independent effective sudo probes distinguish verified policy denial from unknown/error.",
+      "expected": 1
+    },
+    {
+      "path": "AGENTS.md",
+      "old": "## Versioning and verification\n",
+      "new": "## Versioning and verification\n\n- Read-only SSH/admin command output is parsed in a fixed C locale. Effective sudo is tri-state: a successful policy query is conservatively privileged, only an explicit denial of the selected account proves no sudo, and all other failures remain unknown. Never infer absence of sudo solely from group membership or sudo exit status 1. Test real ordinary/direct-sudo users plus localized environment and policy-query failures.\n",
+      "expected": 1
+    },
+    {
+      "path": "tests/test_ssh_security.py",
+      "old": "    def test_admin_usernames_include_uid0_and_sudo_members(self):",
+      "new": "    def test_effective_sudo_uses_c_locale_and_requires_explicit_denial(self):\n        for rc, stdout, stderr, expected in (\n            (0, \"User alice may run commands:\", \"\", True),\n            (1, \"User alice is not allowed to run sudo on backup.\", \"\", False),\n            (1, \"\", \"Sorry, user alice may not run sudo on backup.\", False),\n            (1, \"\", \"alice is not in the sudoers file.\", False),\n            (1, \"\", \"sudo: unable to initialize policy plugin\", None),\n            (1, \"User bob is not allowed to run sudo on backup.\", \"\", None),\n            (1, \"User alice is not allowed to run sudo on backup.\",\n             \"sudo: parse error in /etc/sudoers\", None),\n            (2, \"User alice is not allowed to run sudo on backup.\", \"\", None),\n            (1, \"\", \"\", None),\n        ):\n            with self.subTest(rc=rc, expected=expected, stdout=stdout):\n                with patch.dict(os.environ, {\"LC_ALL\": \"cs_CZ.UTF-8\", \"LANGUAGE\": \"cs\"}), patch.object(\n                    sec.subprocess, \"run\",\n                    return_value=SimpleNamespace(returncode=rc, stdout=stdout, stderr=stderr),\n                ) as run:\n                    self.assertIs(sec.effective_sudo(\"alice\"), expected)\n                    self.assertEqual(run.call_args.args[0], [\"sudo\", \"-n\", \"-l\", \"-U\", \"alice\"])\n                    for key in (\"LC_ALL\", \"LANG\", \"LANGUAGE\"):\n                        self.assertEqual(run.call_args.kwargs[\"env\"][key], \"C\")\n\n    def test_admin_usernames_include_uid0_and_sudo_members(self):",
+      "expected": 1
+    }
+  ]
+}
