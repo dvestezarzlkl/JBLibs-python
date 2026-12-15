@@ -16,7 +16,7 @@ class RealSambaPassdbTests(unittest.TestCase):
         uid = pwd.getpwnam(username).pw_uid
         self.assertEqual(os.geteuid(), 0)
         backend = s.inspect_backend()
-        self.assertEqual(backend.state, s.AVAILABLE)
+        self.assertEqual(backend.state, s.AVAILABLE, backend.reason)
         self.assertEqual(backend.backend, "tdbsam")
         self.assertEqual(backend.role, "standalone server")
         self.assertEqual(backend.unix_password_sync, os.environ["JBLIBS_TEST_SAMBA_SYNC"] == "yes")

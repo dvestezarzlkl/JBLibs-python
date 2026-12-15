@@ -39,7 +39,10 @@ jobs:
           sudo systemctl stop smbd nmbd || true
       - name: Configure disposable standalone Samba fixture
         run: |
-          printf '%s\n' '[global]' 'server role = standalone server' 'workgroup = WORKGROUP' 'passdb backend = tdbsam' 'unix password sync = ${{ matrix.sync }}' 'pam password change = yes' 'passwd program = /bin/false' | sudo tee /etc/samba/smb.conf >/dev/null
+          printf '%s\n' '[global]' 'server role = standalone server' 'workgroup = WORKGROUP' 'passdb backend = tdbsam' 'unix password sync = ${{ matrix.sync }}' 'pam password change = yes' 'passwd program = /bin/false %u' | sudo tee /etc/samba/smb.conf >/dev/null
+          sudo testparm -s --parameter-name='server role'
+          sudo testparm -s --parameter-name='passdb backend'
+          sudo testparm -s --parameter-name='unix password sync'
           sudo useradd -M -s /usr/sbin/nologin jb_samba_ci_user
           mkdir -p /tmp/jblibs-test/libs log
           ln -s "$GITHUB_WORKSPACE" /tmp/jblibs-test/libs/JBLibs
