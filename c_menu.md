@@ -19,9 +19,9 @@ Reprezentuje jednotlivou položku menu s možnostmi pro přizpůsobení.
 - `data (Any)`: Data předávaná vybranými funkcemi jako je např. `onSelect`.
 - `onSelect (Callable[["c_menu_item"], onSelReturn])`: Funkce volaná při výběru této položky.
 - `onAfterSelect (Callable[[onSelReturn, "c_menu_item"], None])`: Funkce volaná po provedení `onSelect`.
-- `enabled (bool)`: Určuje, zda je položka dostupná k výběru. Pokud není zapnuta, je zobrazen text jako např. `/DIS/`.
+- `enabled (bool)`: Určuje, zda je položka dostupná k výběru. Nedostupná položka nemá vykreslenou klávesu ani značku `/DIS/` nebo `/VYP/`; konkrétní stav uvádí aplikace výslovně v popisku nebo krátkém `atRight`. Pro informační řádek použij `c_menu_item(text)` bez `choice` a callbacku. Stejný informační řádek lze vložit do `input.select()`: filtr jej najde, ale klávesový výběr jej nemůže aktivovat. Pro skutečné volby selektoru používej `select_item`.
 - `hidden (bool)`: Pokud je `True`, položka se skryje.
-- `atRight (str)`: Text zobrazený na pravé straně položky.
+- `atRight (str)`: Text zobrazený na pravé straně položky. Má obsahovat stručnou hodnotu, počet nebo stav. Delší diagnostiku rozděl do samostatných informačních řádků; dynamická šířka menu se odvozuje od obsahu.
 - `processingText (str|None)`: okamžitá odezva po platném výběru před spuštěním callable `onSelect`. `None` dědí `c_menu.processingText`, prázdný string ji vypne; placeholder `{value}` nebo `%v%` obsahuje label zvolené položky.
 
 #### Metody

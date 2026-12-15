@@ -19,7 +19,7 @@ from typing import TYPE_CHECKING
 if TYPE_CHECKING:
     from .c_menu import c_menu_block_items
     
-__VERSION__ = "3.3.0"
+__VERSION__ = "3.3.1"
     
 confirm_choices: list[tuple[str, str]] = [
     ['y', TXT_INPUT_YES],
@@ -721,6 +721,7 @@ def select(
             - class select_item
             - None - pro oddělovač
             - class c_menu_title_label - vytváří se centrovaný text bez výběru
+            - c_menu_item bez choice a callbacku - informační řádek, nikdy se nevrací jako výběr
         make_cls (bool): pokud je True, tak se před zobrazením smaže obrazovka
         minMessageWidth (int): minimální šířka zprávy
         title (Union[str,"c_menu_block_items"]): titulek menu, může být i c_menu_block_items pro víceřádkový titulek
@@ -811,8 +812,14 @@ def select(
             menuItems.append( None )
         elif isinstance(items[i], c_menu_title_label):
             menuItems.append( items[i] )
+        elif (
+            isinstance(items[i], c_menu_item)
+            and not items[i].choice and items[i].onSelect is None
+            and items[i].onAfterSelect is None
+        ):
+            menuItems.append(items[i])
         else:
-            raise ValueError(f"Item at index {i} is not instance of select_item")
+            raise ValueError(f"Item at index {i} is not a selection or informational row")
         
     if itemsOnPage:
         class _PagedSelect(c_menu):
@@ -833,7 +840,7 @@ def select(
                     ) else "f"
                 )
                 for row in self.rows:
-                    if isinstance(row, c_menu_item) and not isinstance(row, c_menu_title_label):
+                    if isinstance(row, c_menu_item) and row.enabled and row.choice:
                         row.onSelect = self.accept
                 for key, action in (
                     ("\x1b[5~", self.previous_page),
@@ -862,7 +869,7 @@ def select(
                 start = self.page * itemsOnPage
                 self.menu = list(visible[start:start + itemsOnPage])
                 if not visible:
-                    self.menu.append(c_menu_item(TXT_SELECT_NO_MATCHES, enabled=False))
+                    self.menu.append(c_menu_item(TXT_SELECT_NO_MATCHES))
                 if self.filter_choice:
                     self.menu.extend([
                         None,
@@ -907,6 +914,8 @@ def select(
                 return None
 
             def accept(self, item):
+                if not item.enabled or not item.choice:
+                    return None
                 self.accepted = item
                 return onSelReturn(endMenu=True)
 

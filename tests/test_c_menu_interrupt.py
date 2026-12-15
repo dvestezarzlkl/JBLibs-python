@@ -60,6 +60,27 @@ class CMenuGlobalTitleTests(unittest.TestCase):
 
 
 class CMenuRenderTests(unittest.TestCase):
+    def test_information_and_disabled_rows_do_not_render_false_state(self):
+        item = c_menu_module.c_menu_item
+        info = item("Information")
+        legacy_info = item("Other info", enabled=False)
+        blocked = item("Blocked action", "longkey", Mock(), enabled=False,
+                       atRight="BLOCKED")
+        enabled = item("Normal action", "a", Mock())
+        menu = c_menu_module.c_menu(
+            menu=[info, legacy_info, blocked, enabled], quitEnable=False,
+        )
+        menu._selectedItem = blocked
+        rows = menu._print_getMenuList([info, legacy_info, blocked, enabled], 80)
+        self.assertEqual(rows[0][0].rstrip(), "      Information")
+        self.assertEqual(rows[1][0].rstrip(), "      Other info")
+        self.assertEqual([rows[2][0].rstrip(), rows[2][1]], ["      Blocked action", "BLOCKED"])
+        self.assertEqual(rows[3][0].rstrip(), "  a - Normal action")
+        self.assertEqual(menu.searchItem("longkey"), (None, False))
+        menu.nextItem()
+        self.assertIs(menu._selectedItem, enabled)
+        self.assertIsNone(menu.searchItem("Information")[0])
+
     def test_run_refresh_flushes_render_before_input_wait(self):
         menu = c_menu_module.c_menu(menu=[], quitEnable=False)
         fake_stdout = Mock()

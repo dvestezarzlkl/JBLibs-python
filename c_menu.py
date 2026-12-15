@@ -1234,21 +1234,18 @@ class c_menu:
         # zjistíme maximální délku choice
         max_l_LenChoices=0
         for item in menu_list:
-            if not item.hidden and item.choice:
-                if item.enabled:
-                    max_l_LenChoices=max(max_l_LenChoices,len(item.choice))
-                else:
-                    max_l_LenChoices=max(max_l_LenChoices,len(TXT_DISABLED))
+            if not item.hidden and item.enabled and item.choice:
+                max_l_LenChoices=max(max_l_LenChoices,len(item.choice))
         # vytvoříme menu
         ch=[]
         for item in menu_list:
             if not item.hidden:
                 lbl=item.label
-                chcs=item.choice
-                if not item.enabled:
-                    chcs = TXT_DISABLED
-                chcs=chcs.ljust(max_l_LenChoices)
-                chcs+= " - " if item.choice else "   "
+                # Unavailable actions and informational rows have no visible
+                # shortcut. Their actual application state belongs in label/atRight.
+                choice = item.choice if item.enabled else ""
+                chcs = choice.ljust(max_l_LenChoices)
+                chcs += " - " if choice else "   "
                 if len(str(lbl).strip())==0:
                     chcs = ""
                     lbl = ""
@@ -1257,7 +1254,7 @@ class c_menu:
                     # lbl = lbl * (width-5) # -2 mezery uvnitř obalu
                     
                 sel="  "
-                if self._selectedItem==item:
+                if item.enabled and item.choice and self._selectedItem==item:
                     sel=chr(0x25B6)+" " # černá šipka doprava
                 
                 ch.append( [f"{sel}{chcs}{lbl}",item.atRight] )

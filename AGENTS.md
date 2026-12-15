@@ -2,6 +2,8 @@
 
 ## Shared terminal interaction contract
 
+- Use `c_menu_item(text)` without a choice/callback for static text. Disabled actions render an empty shortcut; do not imply an application is OFF merely because an action cannot be selected. Keep `atRight` concise (state/count/value), split longer diagnostics into separate bounded informational menu rows; preserve dynamic width rather than inflating the entire menu with an exception message.
+
 - Long generic choice lists opt into `input.select(..., itemsOnPage=N)`; use its existing `c_menu` pagination/filter flow rather than a new input API. `0` preserves old behavior; stable choice/data across pages, cancel never returns a navigation item, and menu key bindings are instance-local.
 
 - `c_menu`, `input.py` and `term.py` are shared framework code. Fix generic terminal/menu/input behavior here, not separately in each consumer.
@@ -32,6 +34,7 @@
 - Read-only SSH authentication history is shared system capability in `ssh_login_history.py`. Keep collection bounded, use argument-vector subprocess calls only, prefer journald but retain `/var/log/auth.log` fallback for older systems, and return normalized events rather than raw authentication-log lines. Never expose key fingerprints, PAM payloads, tokens or arbitrary raw log content through the public history API.
 - Public `authorized_keys` mutation shared by guarded identity/template workflows lives in `ssh_authorized_keys.py`. It must remain public-key-only, additive by default, atomic, bounded and rollbackable from an exact snapshot. Reject symlinked `.ssh`/`authorized_keys`, never broaden permissions, never remove unrelated/external keys during ensure, and never add private-key handling. Keep line validation shared through the read-only parser in `ssh_security`.
 - Generic Unix group membership used outside SFTP belongs in `systemUserManager.get_user_groups()` / `ensure_user_group()` / `remove_user_group()`. Keep it idempotent, validate both user and group, never change the primary group implicitly, and use argv-only system commands. SFTP-specific group policy may wrap these primitives but consumers outside SFTP must not import `sftp.userGrps` merely for generic account management.
+- Explicit primary group changes use `set_user_primary_group` with verified local files NSS account/group identity, UID/GID expectations and membership read-back. UI must enforce non-admin/managed ownership policy and explain usermod home ownership effects. No implicit primary-GID changes or claimed filesystem rollback.
 
 - Shared SSHD configuration ownership lives in `sshd_config.py`. Do not implement a second drop-in/main-config backend in SFTP, SSH Manager or another app. Backend selection is capability/configuration driven: if the validated global `sshd_config` actively Includes the managed `sshd_config.d` directory, use a dedicated drop-in; otherwise use a clearly marked `# BEGIN/END SysApps managed SSHD: <id>` block in the main config before the first `Match`.
 - The main-config backend is a legacy compatibility fallback, not the preferred layout. When an active drop-in Include later becomes available, Apply must remove the corresponding managed main-config block and move policy state to the drop-in. Never keep duplicate active policy in both backends.
