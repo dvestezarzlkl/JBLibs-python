@@ -1,0 +1,72 @@
+{
+  "version": 1,
+  "commit_message": "Extend select with optional pagination and filtering",
+  "replacements": [
+    {
+      "path": "input.py",
+      "old": "__VERSION__ = \"3.2.0\"",
+      "new": "__VERSION__ = \"3.3.0\"",
+      "expected": 1
+    },
+    {
+      "path": "input.py",
+      "old": "    processingText:str|None=None,\n) ->selectReturn:",
+      "new": "    processingText:str|None=None,\n    itemsOnPage:int=0,\n) ->selectReturn:",
+      "expected": 1
+    },
+    {
+      "path": "input.py",
+      "old": "            TXT_PROCESSING_CHOICE, prázdný string ji vypne. {value}/%v% = label.\n\n    Returns:\n        Union[select_item,None]:",
+      "new": "            TXT_PROCESSING_CHOICE, prázdný string ji vypne. {value}/%v% = label.\n        itemsOnPage (int): 0 zachovává původní nestránkovaný výběr. 1–100\n            zapíná stránkování a filtr popisků (regexp, bez rozlišení velikosti).\n            PgUp/PgDn, Home/End, F3; f pokud nekoliduje s vlastní volbou.\n            Čísla/choice a data položek zůstávají stabilní při filtrování.\n\n    Returns:\n        Union[select_item,None]:",
+      "expected": 1
+    },
+    {
+      "path": "input.py",
+      "old": "    reset()\n    if not isinstance(items, list):",
+      "new": "    if type(itemsOnPage) is not int or not 0 <= itemsOnPage <= 100:\n        raise ValueError(\"itemsOnPage must be an integer from 0 to 100\")\n    reset()\n    if not isinstance(items, list):",
+      "expected": 1
+    },
+    {
+      "path": "input.py",
+      "old": "    m=c_menu(menuItems,minMessageWidth,True,False,title,subTitle)\n    m.run()\n    selected = m.getLastSelItem()\n    width = m.getCalcWidth()",
+      "new": "    if itemsOnPage:\n        class _PagedSelect(c_menu):\n            \"\"\"Private c_menu adapter; select() remains the only public API.\"\"\"\n\n            def __init__(self):\n                super().__init__([], minMessageWidth, True, False, title, subTitle)\n                self.page = 0\n                self.pages = 1\n                self.pattern = None\n                self.accepted = None\n                self.rows = tuple(menuItems)\n                self.filter_choice = (\n                    \"\" if any(\n                        isinstance(row, c_menu_item)\n                        and row.choice.lower().startswith(\"f\")\n                        for row in self.rows\n                    ) else \"f\"\n                )\n                for row in self.rows:\n                    if isinstance(row, c_menu_item) and not isinstance(row, c_menu_title_label):\n                        row.onSelect = self.accept\n                for key, action in (\n                    (\"\\x1b[5~\", self.previous_page),\n                    (\"\\x1b[6~\", self.next_page),\n                    (\"\\x1b[H\", self.first_page),\n                    (\"\\x1bOH\", self.first_page),\n                    (\"\\x1b[1~\", self.first_page),\n                    (\"\\x1b[F\", self.last_page),\n                    (\"\\x1bOF\", self.last_page),\n                    (\"\\x1b[4~\", self.last_page),\n                    (\"\\x1bOR\", self.set_filter),\n                    (\"\\x1b[13~\", self.set_filter),\n                ):\n                    self.keyBind(key, action)\n\n            def onShowMenu(self):\n                options = [\n                    row for row in self.rows\n                    if isinstance(row, c_menu_item)\n                    and not isinstance(row, c_menu_title_label)\n                    and (self.pattern is None or self.pattern.search(row.label))\n                ]\n                visible = self.rows if self.pattern is None else options\n                self.pages = max(1, (len(visible) + itemsOnPage - 1) // itemsOnPage)\n                self.page = min(self.page, self.pages - 1)\n                start = self.page * itemsOnPage\n                self.menu = list(visible[start:start + itemsOnPage])\n                if not visible:\n                    self.menu.append(c_menu_item(TXT_SELECT_NO_MATCHES, enabled=False))\n                if self.filter_choice:\n                    self.menu.extend([\n                        None,\n                        c_menu_item(TXT_SELECT_FILTER, self.filter_choice,\n                                    self.set_filter, processingText=\"\"),\n                    ])\n                self.afterMenu = [\n                    \"-\",\n                    (TXT_SELECT_COUNT, str(len(options))),\n                    (TXT_SELECT_PAGE, f\"{self.page + 1} / {self.pages}\"),\n                    (TXT_SELECT_FILTER, self.pattern.pattern if self.pattern else \"-\"),\n                    TXT_SELECT_NAVIGATION,\n                ]\n\n            def refresh_page(self, page):\n                self.page = max(0, min(page, self.pages - 1))\n                self._selectedItem = None\n                self.menuRecycle = True\n\n            def previous_page(self, _item):\n                self.refresh_page(self.page - 1)\n\n            def next_page(self, _item):\n                self.refresh_page(self.page + 1)\n\n            def first_page(self, _item):\n                self.refresh_page(0)\n\n            def last_page(self, _item):\n                self.refresh_page(self.pages - 1)\n\n            def set_filter(self, _item):\n                value = get_input(TXT_SELECT_FILTER_PROMPT, accept_empty=True, maxLen=200)\n                if value is None:\n                    return None\n                try:\n                    pattern = re.compile(value, re.IGNORECASE) if value else None\n                except re.error:\n                    return onSelReturn().errRet(TXT_SELECT_FILTER_INVALID)\n                self.pattern = pattern\n                self.refresh_page(0)\n                return None\n\n            def accept(self, item):\n                self.accepted = item\n                return onSelReturn(endMenu=True)\n\n        m = _PagedSelect()\n        error = m.run()\n        selected = m.accepted if error is None else None\n    else:\n        m=c_menu(menuItems,minMessageWidth,True,False,title,subTitle)\n        m.run()\n        selected = m.getLastSelItem()\n    width = m.getCalcWidth()",
+      "expected": 1
+    },
+    {
+      "path": "c_menu.py",
+      "old": "        self.__regKeys=self.__regKeys\n        if not isinstance(self.__regKeys,dict):\n            self.__regKeys={}",
+      "new": "        # Key handlers are instance-bound; never share them between menus.\n        self.__regKeys = dict(self.__regKeys) if isinstance(self.__regKeys, dict) else {}",
+      "expected": 1
+    },
+    {
+      "path": "lng/default.py",
+      "old": "TXT_SELECT_TITLE = \"Select an option\"",
+      "new": "TXT_SELECT_TITLE = \"Select an option\"\nTXT_SELECT_FILTER = \"Filter\"\nTXT_SELECT_FILTER_PROMPT = \"Filter labels (regular expression; empty = all)\"\nTXT_SELECT_FILTER_INVALID = \"Invalid regular expression.\"\nTXT_SELECT_NO_MATCHES = \"No matching options.\"\nTXT_SELECT_COUNT = \"Matches\"\nTXT_SELECT_PAGE = \"Page\"\nTXT_SELECT_NAVIGATION = \"PgUp/PgDn, Home/End, F3: filter\"",
+      "expected": 1
+    },
+    {
+      "path": "lng/cs-CZ.py",
+      "old": "TXT_SELECT_TITLE = \"Vyberte z možností\"",
+      "new": "TXT_SELECT_TITLE = \"Vyberte z možností\"\nTXT_SELECT_FILTER = \"Filtr\"\nTXT_SELECT_FILTER_PROMPT = \"Filtr popisků (regulární výraz; prázdný = vše)\"\nTXT_SELECT_FILTER_INVALID = \"Neplatný regulární výraz.\"\nTXT_SELECT_NO_MATCHES = \"Žádné odpovídající položky.\"\nTXT_SELECT_COUNT = \"Počet položek\"\nTXT_SELECT_PAGE = \"Stránka\"\nTXT_SELECT_NAVIGATION = \"PgUp/PgDn, Home/End, F3: filtr\"",
+      "expected": 1
+    },
+    {
+      "path": "__init__.py",
+      "old": "__version__ = \"1.2.63\"",
+      "new": "__version__ = \"1.2.64\"\n\n# 1.2.64: optional select() pagination/filter; instance-local c_menu keys",
+      "expected": 1
+    },
+    {
+      "path": "Readme.md",
+      "old": "v1.2.63\n",
+      "new": "v1.2.64\n\n## Paged selection\n\n`input.select(..., itemsOnPage=25)` opts into paginated choices with PgUp/PgDn, Home/End and F3 (or `f` when available) case-insensitive regular-expression filtering of labels. Empty filter clears it; invalid regex and cancel leave the prior filter intact. The original choices and data remain unchanged across pages. `itemsOnPage=0` is the backward-compatible default. Menu key bindings are instance-local.\n",
+      "expected": 1
+    },
+    {
+      "path": "AGENTS.md",
+      "old": "## Shared terminal interaction contract\n",
+      "new": "## Shared terminal interaction contract\n\n- Long generic choice lists opt into `input.select(..., itemsOnPage=N)`; use its existing `c_menu` pagination/filter flow rather than a new input API. `0` preserves old behavior; stable choice/data across pages, cancel never returns a navigation item, and menu key bindings are instance-local.\n",
+      "expected": 1
+    }
+  ]
+}
