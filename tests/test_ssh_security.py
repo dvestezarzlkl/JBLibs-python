@@ -10,6 +10,29 @@ from libs.JBLibs import systemUserManager as user_manager
 
 
 class SshSecurityAuditTests(unittest.TestCase):
+    def test_effective_sudo_uses_c_locale_and_requires_explicit_denial(self):
+        for rc, stdout, stderr, expected in (
+            (0, "User alice may run commands:", "", True),
+            (1, "User alice is not allowed to run sudo on backup.", "", False),
+            (1, "", "Sorry, user alice may not run sudo on backup.", False),
+            (1, "", "alice is not in the sudoers file.", False),
+            (1, "", "sudo: unable to initialize policy plugin", None),
+            (1, "User bob is not allowed to run sudo on backup.", "", None),
+            (1, "User alice is not allowed to run sudo on backup.",
+             "sudo: parse error in /etc/sudoers", None),
+            (2, "User alice is not allowed to run sudo on backup.", "", None),
+            (1, "", "", None),
+        ):
+            with self.subTest(rc=rc, expected=expected, stdout=stdout):
+                with patch.dict(os.environ, {"LC_ALL": "cs_CZ.UTF-8", "LANGUAGE": "cs"}), patch.object(
+                    sec.subprocess, "run",
+                    return_value=SimpleNamespace(returncode=rc, stdout=stdout, stderr=stderr),
+                ) as run:
+                    self.assertIs(sec.effective_sudo("alice"), expected)
+                    self.assertEqual(run.call_args.args[0], ["sudo", "-n", "-l", "-U", "alice"])
+                    for key in ("LC_ALL", "LANG", "LANGUAGE"):
+                        self.assertEqual(run.call_args.kwargs["env"][key], "C")
+
     def test_admin_usernames_include_uid0_and_sudo_members(self):
         users = [
             SimpleNamespace(pw_name="root", pw_uid=0, pw_gid=0),

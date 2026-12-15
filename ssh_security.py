@@ -72,7 +72,8 @@ class AdminAccountState:
 
 def _run(args: list[str], *, timeout: int = 10) -> subprocess.CompletedProcess[str]:
     return subprocess.run(
-        args, text=True, capture_output=True, check=False, timeout=timeout
+        args, text=True, capture_output=True, check=False, timeout=timeout,
+        env=dict(os.environ, LC_ALL="C", LANG="C", LANGUAGE="C"),
     )
 
 
@@ -224,8 +225,21 @@ def effective_sudo(username: str) -> bool | None:
         return None
     if result.returncode == 0:
         return True
-    text = ((result.stdout or "") + "\n" + (result.stderr or "")).lower()
-    if "not allowed to run sudo" in text or "is not in the sudoers" in text:
+    # sudo -l has status 1 both for a policy denial and for errors. Only an
+    # explicit denial of this exact account in the deterministic C locale
+    # proves lack of effective permissions. Do not treat other errors as N.
+    if result.returncode != 1:
+        return None
+    lines = [line.strip() for line in
+             ((result.stdout or "") + "\n" + (result.stderr or "")).splitlines()
+             if line.strip()]
+    name = re.escape(username)
+    denial = re.compile(
+        rf"(?i)(?:user {name} is not allowed to run sudo on .+|"
+        rf"(?:sorry, )?user {name} may not run sudo on .+|"
+        rf"(?:user )?{name} is not in the sudoers file\.?(?:  This incident will be reported\.)?)"
+    )
+    if len(lines) == 1 and denial.fullmatch(lines[0]):
         return False
     return None
 

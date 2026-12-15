@@ -22,6 +22,8 @@
 
 ## Versioning and verification
 
+- Read-only SSH/admin command output is parsed in a fixed C locale. Effective sudo is tri-state: a successful policy query is conservatively privileged, only an explicit denial of the selected account proves no sudo, and all other failures remain unknown. Never infer absence of sudo solely from group membership or sudo exit status 1. Test real ordinary/direct-sudo users plus localized environment and policy-query failures.
+
 - Generic local Samba passdb lifecycle belongs in `samba_passdb.py`: supported standalone local backends only, no implicit Unix sync, verified local identity and passdb read-back, secrets through stdin only, protect UID0 and the app-owned SFTP service account. Ordinary user workflows must never reset service credentials or edit shares/ACL. A Unix/Samba two-backend change is not atomic; report partial failure explicitly.
 
 - Fresh-SSH ACK copy/paste commands use `session_ack.build_ssh_ack_commands()` with the same `get_ssh_ports()` and `getInterfaces()` discovery; keep the standalone remote command fallback. This is display-only, disables multiplexing and never weakens token, fresh-transport or rollback checks. Preserve legacy interface fields and expose all address candidates separately.

@@ -2,7 +2,9 @@
 
 Soubor pomocných knihoven pro python, changelog viz git změny
 
-v1.2.68
+v1.2.69
+
+SSH security: locale-independent effective sudo probes distinguish verified policy denial from unknown/error.
 
 Local Samba passdb supports either global Unix password sync setting via explicit root-local mode; backend diagnostics and batched account inventory.
 
