@@ -45,6 +45,26 @@ class SystemUserPasswordLockTests(unittest.TestCase):
             ],
         )
 
+    def test_password_hook_only_after_success_and_lock_restore(self):
+        events = []
+        def hook(username, password):
+            events.append((username, password))
+            return "partial result"
+        with (
+            patch("libs.JBLibs.ssh_security.password_state", return_value=SimpleNamespace(locked=True)),
+            patch("libs.JBLibs.systemUserManager.get_pwd_confirm", return_value="fixture"),
+            patch("libs.JBLibs.systemUserManager.userExists", return_value=True),
+            patch("libs.JBLibs.systemUserManager.subprocess.run") as run,
+            patch("libs.JBLibs.systemUserManager.anyKey"),
+        ):
+            self.assertEqual(sshMng.changeSystemUserPwd("alice", after_password=hook), "partial result")
+            self.assertEqual(events, [("alice", "fixture")])
+            self.assertEqual(run.call_args.args[0], ["passwd", "-l", "alice"])
+            run.side_effect = subprocess.CalledProcessError(1, ["chpasswd"])
+            events.clear()
+            self.assertIsNotNone(sshMng.changeSystemUserPwd("alice", after_password=hook))
+            self.assertEqual(events, [])
+
     def test_change_password_does_not_lock_previously_unlocked_user(self):
         with (
             patch(

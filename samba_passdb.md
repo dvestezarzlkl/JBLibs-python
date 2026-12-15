@@ -1,0 +1,5 @@
+# Local Samba passdb
+
+`samba_passdb.py` is a reusable root-only, standalone-server local account API. It supports tdbsam and smbpasswd, with unix password sync disabled. AD/member/LDAP/unknown configurations are read-only unsupported; missing tooling is distinct from an absent account. It verifies local files NSS identity, UID, account flags and pre/post state; UID0, root, and the SFTP service account are protected. Passwords enter commands via stdin twice; no hash export, argv secret, logging or persistence. Create uses pdbedit add, update smbpasswd, delete pdbedit delete. Update retains disabled state. It never manages shares, SMB sessions, Unix password synchronization, or Samba service state. Two-backend password changes are not atomic and the application must report partial results. The legacy SFTP credential manager retains its separate app-owned secret contract.
+
+References: https://www.samba.org/samba/docs/current/man-html/pdbedit.8.html and https://www.samba.org/samba/docs/current/man-html/smbpasswd.8.html .

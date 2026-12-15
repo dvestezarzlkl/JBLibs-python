@@ -1,4 +1,4 @@
-__version__ = "1.2.66"
+__version__ = "1.2.67"
 
 # 1.2.66: shared fresh-SSH acknowledgement one-liners with all IPv4/IPv6 addresses
 
