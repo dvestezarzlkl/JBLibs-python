@@ -577,7 +577,7 @@ class sshMng:
         return x if not check or os.path.isdir(x) else None
     
     @staticmethod
-    def createSysUser():
+    def createSysUser(*, before_create=None, after_password=None):
         """
         Create a new system user.
         """
@@ -592,6 +592,9 @@ class sshMng:
             anyKey()
             return TXT_ABORTED
 
+        if before_create is not None:
+            if error := before_create(username):
+                return error
         pwd = get_pwd_confirm(f"{TXT_SSH_MNG_005}: ")
         if not pwd:
             return TXT_ABORTED
@@ -605,6 +608,9 @@ class sshMng:
             # Nastavení SSH adresáře
             sshMng.repairSshFile(username)
 
+            if after_password is not None:
+                if error := after_password(username, pwd):
+                    return error
             print(TXT_SSH_MNG_004.format(name=username))
         except subprocess.CalledProcessError as e:
             log.error(f"Error creating user {username}: {e}", exc_info=True)
@@ -1094,7 +1100,7 @@ class sshMng:
         return None
     
     @staticmethod
-    def changeSystemUserPwd(username: str) -> Union[str, None]:
+    def changeSystemUserPwd(username: str, *, after_password=None) -> Union[str, None]:
         """
         Změní heslo systémového uživatele
         
@@ -1133,6 +1139,9 @@ class sshMng:
                 )
                 return error
 
+        if after_password is not None:
+            if error := after_password(username, pwd):
+                return error
         print(TXT_SSH_MNG_033.format(name=username))
         anyKey()
         return None

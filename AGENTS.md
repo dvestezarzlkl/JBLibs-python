@@ -22,6 +22,8 @@
 
 ## Versioning and verification
 
+- Generic local Samba passdb lifecycle belongs in `samba_passdb.py`: supported standalone local backends only, no implicit Unix sync, verified local identity and passdb read-back, secrets through stdin only, protect UID0 and the app-owned SFTP service account. Ordinary user workflows must never reset service credentials or edit shares/ACL. A Unix/Samba two-backend change is not atomic; report partial failure explicitly.
+
 - Fresh-SSH ACK copy/paste commands use `session_ack.build_ssh_ack_commands()` with the same `get_ssh_ports()` and `getInterfaces()` discovery; keep the standalone remote command fallback. This is display-only, disables multiplexing and never weakens token, fresh-transport or rollback checks. Preserve legacy interface fields and expose all address candidates separately.
 
 - When a source file has its own `__VERSION__`/version marker, update it for behavior changes according to compatibility impact.

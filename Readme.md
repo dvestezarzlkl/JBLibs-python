@@ -2,7 +2,9 @@
 
 Soubor pomocných knihoven pro python, changelog viz git změny
 
-v1.2.66
+v1.2.67
+
+Local Samba passdb lifecycle: explicit create/password update/delete for ordinary local system users; see [samba_passdb.md](samba_passdb.md). Optional Unix password hooks retain the previous lock state and report partial results.
 
 `session_ack.build_ssh_ack_commands()` renders advisory copy/paste commands for a fresh SSH transport, with real ports, non-loopback IPv4/IPv6 addresses, optional current endpoint preference and caller-selected authentication paths. It disables multiplexing, adds sudo for non-root, and never executes SSH or changes ACK validation. `getInterfaces()` preserves its legacy single-address fields and additionally exposes `ipv4_addresses`/`ipv6_addresses`.
 
