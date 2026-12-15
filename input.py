@@ -19,7 +19,7 @@ from typing import TYPE_CHECKING
 if TYPE_CHECKING:
     from .c_menu import c_menu_block_items
     
-__VERSION__ = "3.2.0"
+__VERSION__ = "3.3.0"
     
 confirm_choices: list[tuple[str, str]] = [
     ['y', TXT_INPUT_YES],
@@ -709,6 +709,7 @@ def select(
     title:Union[str,c_menu_block_items]=TXT_SELECT_TITLE,
     subTitle:Union[str,"c_menu_block_items"]="",
     processingText:str|None=None,
+    itemsOnPage:int=0,
 ) ->selectReturn:
     """Zobrazí seznam položek a čeká na výběr jedné z nich  
     POZOR, protože využívá menu, tak maže obrazovku
@@ -726,6 +727,10 @@ def select(
         subTitle (Union[str,"c_menu_block_items"]): podtitulek menu, může být i c_menu_block_items pro víceřádkový podtitulek
         processingText (str|None): okamžitá odezva po přijatém výběru. None použije
             TXT_PROCESSING_CHOICE, prázdný string ji vypne. {value}/%v% = label.
+        itemsOnPage (int): 0 zachovává původní nestránkovaný výběr. 1–100
+            zapíná stránkování a filtr popisků (regexp, bez rozlišení velikosti).
+            PgUp/PgDn, Home/End, F3; f pokud nekoliduje s vlastní volbou.
+            Čísla/choice a data položek zůstávají stabilní při filtrování.
 
     Returns:
         Union[select_item,None]: vybraná položka nebo None pokud uživatel zrušil výběr
@@ -750,6 +755,8 @@ def select(
         ```
     """
     from .c_menu import c_menu,c_menu_item,onSelReturn,c_menu_block_items,c_menu_title_label
+    if type(itemsOnPage) is not int or not 0 <= itemsOnPage <= 100:
+        raise ValueError("itemsOnPage must be an integer from 0 to 100")
     reset()
     if not isinstance(items, list):
         raise ValueError("Parameter items must be list of select_item")
@@ -807,9 +814,109 @@ def select(
         else:
             raise ValueError(f"Item at index {i} is not instance of select_item")
         
-    m=c_menu(menuItems,minMessageWidth,True,False,title,subTitle)
-    m.run()
-    selected = m.getLastSelItem()
+    if itemsOnPage:
+        class _PagedSelect(c_menu):
+            """Private c_menu adapter; select() remains the only public API."""
+
+            def __init__(self):
+                super().__init__([], minMessageWidth, True, False, title, subTitle)
+                self.page = 0
+                self.pages = 1
+                self.pattern = None
+                self.accepted = None
+                self.rows = tuple(menuItems)
+                self.filter_choice = (
+                    "" if any(
+                        isinstance(row, c_menu_item)
+                        and row.choice.lower().startswith("f")
+                        for row in self.rows
+                    ) else "f"
+                )
+                for row in self.rows:
+                    if isinstance(row, c_menu_item) and not isinstance(row, c_menu_title_label):
+                        row.onSelect = self.accept
+                for key, action in (
+                    ("\x1b[5~", self.previous_page),
+                    ("\x1b[6~", self.next_page),
+                    ("\x1b[H", self.first_page),
+                    ("\x1bOH", self.first_page),
+                    ("\x1b[1~", self.first_page),
+                    ("\x1b[F", self.last_page),
+                    ("\x1bOF", self.last_page),
+                    ("\x1b[4~", self.last_page),
+                    ("\x1bOR", self.set_filter),
+                    ("\x1b[13~", self.set_filter),
+                ):
+                    self.keyBind(key, action)
+
+            def onShowMenu(self):
+                options = [
+                    row for row in self.rows
+                    if isinstance(row, c_menu_item)
+                    and not isinstance(row, c_menu_title_label)
+                    and (self.pattern is None or self.pattern.search(row.label))
+                ]
+                visible = self.rows if self.pattern is None else options
+                self.pages = max(1, (len(visible) + itemsOnPage - 1) // itemsOnPage)
+                self.page = min(self.page, self.pages - 1)
+                start = self.page * itemsOnPage
+                self.menu = list(visible[start:start + itemsOnPage])
+                if not visible:
+                    self.menu.append(c_menu_item(TXT_SELECT_NO_MATCHES, enabled=False))
+                if self.filter_choice:
+                    self.menu.extend([
+                        None,
+                        c_menu_item(TXT_SELECT_FILTER, self.filter_choice,
+                                    self.set_filter, processingText=""),
+                    ])
+                self.afterMenu = [
+                    "-",
+                    (TXT_SELECT_COUNT, str(len(options))),
+                    (TXT_SELECT_PAGE, f"{self.page + 1} / {self.pages}"),
+                    (TXT_SELECT_FILTER, self.pattern.pattern if self.pattern else "-"),
+                    TXT_SELECT_NAVIGATION,
+                ]
+
+            def refresh_page(self, page):
+                self.page = max(0, min(page, self.pages - 1))
+                self._selectedItem = None
+                self.menuRecycle = True
+
+            def previous_page(self, _item):
+                self.refresh_page(self.page - 1)
+
+            def next_page(self, _item):
+                self.refresh_page(self.page + 1)
+
+            def first_page(self, _item):
+                self.refresh_page(0)
+
+            def last_page(self, _item):
+                self.refresh_page(self.pages - 1)
+
+            def set_filter(self, _item):
+                value = get_input(TXT_SELECT_FILTER_PROMPT, accept_empty=True, maxLen=200)
+                if value is None:
+                    return None
+                try:
+                    pattern = re.compile(value, re.IGNORECASE) if value else None
+                except re.error:
+                    return onSelReturn().errRet(TXT_SELECT_FILTER_INVALID)
+                self.pattern = pattern
+                self.refresh_page(0)
+                return None
+
+            def accept(self, item):
+                self.accepted = item
+                return onSelReturn(endMenu=True)
+
+        m = _PagedSelect()
+        error = m.run()
+        selected = m.accepted if error is None else None
+    else:
+        m=c_menu(menuItems,minMessageWidth,True,False,title,subTitle)
+        m.run()
+        selected = m.getLastSelItem()
     width = m.getCalcWidth()
     reset()
     if selected is not None:

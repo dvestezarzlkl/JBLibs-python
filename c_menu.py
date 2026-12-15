@@ -717,9 +717,8 @@ class c_menu:
         Raises:
             ValueError: pokud není menu list nebo obsahuje jiné typy než c_menu_item            
         """
-        self.__regKeys=self.__regKeys
-        if not isinstance(self.__regKeys,dict):
-            self.__regKeys={}
+        # Key handlers are instance-bound; never share them between menus.
+        self.__regKeys = dict(self.__regKeys) if isinstance(self.__regKeys, dict) else {}
         
         # kontrola items
         if not isinstance(menu, (list, tuple)):

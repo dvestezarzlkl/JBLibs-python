@@ -140,5 +140,140 @@ class InputProcessingTests(unittest.TestCase):
         )
 
 
+class PagedSelectTests(unittest.TestCase):
+    def make_items(self):
+        return [
+            input_module.select_item(f"group-{i:02}", data=("group", i))
+            for i in range(50)
+        ]
+
+    def test_exact_page_count_filter_clear_invalid_and_stable_values(self):
+        items = self.make_items()
+
+        def run(menu):
+            menu.onShowMenu()
+            self.assertEqual(menu.pages, 2)
+            self.assertEqual(menu.menu[0].choice, "1")
+            self.assertEqual(menu.menu[24].choice, "25")
+            menu.next_page(None)
+            menu.onShowMenu()
+            self.assertEqual(menu.menu[0].choice, "26")
+            self.assertEqual(menu.menu[24].choice, "50")
+            menu.next_page(None)
+            self.assertEqual(menu.page, 1)
+            menu.first_page(None)
+            menu.onShowMenu()
+            self.assertEqual(menu.page, 0)
+            menu.last_page(None)
+            menu.onShowMenu()
+            self.assertEqual(menu.page, 1)
+
+            menu.set_filter(None)
+            menu.onShowMenu()
+            self.assertEqual(menu.page, 0)
+            self.assertEqual(menu.pages, 1)
+            self.assertEqual([row.choice for row in menu.menu[:2]], ["49", "50"])
+            self.assertEqual(menu.menu[0].data, ("group", 48))
+            invalid = menu.set_filter(None)
+            self.assertTrue(invalid.err)
+            self.assertEqual(menu.pattern.pattern, "GROUP-4[89]")
+            menu.set_filter(None)  # cancel
+            self.assertEqual(menu.pattern.pattern, "GROUP-4[89]")
+            menu.set_filter(None)  # no matches
+            menu.onShowMenu()
+            self.assertEqual(menu.pages, 1)
+            self.assertFalse(menu.menu[0].enabled)
+            menu.set_filter(None)  # clear
+            menu.onShowMenu()
+            self.assertEqual(menu.pages, 2)
+            self.assertEqual(menu.menu[0].choice, "1")
+            menu.last_page(None)
+            menu.onShowMenu()
+            menu.accept(menu.menu[24])
+
+        with (
+            patch.object(c_menu_module.c_menu, "run", run),
+            patch.object(input_module, "get_input", side_effect=[
+                "GROUP-4[89]", "[", None, "no-match", "",
+            ]),
+            patch.object(input_module, "reset"),
+            patch.object(input_module, "print_processing_status") as progress,
+        ):
+            result = input_module.select("Groups", items, itemsOnPage=25)
+        self.assertEqual(result.item.choice, "50")
+        self.assertEqual(result.item.data, ("group", 49))
+        progress.assert_called_once_with(input_module.TXT_PROCESSING_CHOICE, "group-49")
+
+    def test_keyboard_navigation_filter_and_accept_using_existing_menu(self):
+        def refresh(menu, _choice, _first=False):
+            if menu.menuRecycle:
+                menu.onShowMenu()
+            return True
+
+        with (
+            patch.object(c_menu_module.c_menu, "run_refresh", refresh),
+            patch.object(c_menu_module, "getKey", side_effect=[
+                "\x1b[6~", "\x1bOR", "4", "9", "\r",
+            ]),
+            patch.object(input_module, "get_input", return_value="group-4[89]"),
+            patch.object(c_menu_module, "sleep"),
+            patch.object(c_menu_module, "cls"),
+            patch.object(c_menu_module, "print_processing_status"),
+            patch.object(input_module, "reset"),
+            patch.object(input_module, "print_processing_status") as progress,
+        ):
+            result = input_module.select("Groups", self.make_items(), itemsOnPage=25)
+        self.assertEqual(result.item.choice, "49")
+        self.assertEqual(result.item.data, ("group", 48))
+        progress.assert_called_once_with(input_module.TXT_PROCESSING_CHOICE, "group-48")
+
+    def test_cancel_does_not_return_highlight_or_emit_feedback(self):
+        def run(menu):
+            menu.onShowMenu()
+            menu._selectedItem = menu.menu[0]
+            menu.next_page(None)
+            menu.onShowMenu()
+            menu._selectedItem = menu.menu[0]
+
+        with (
+            patch.object(c_menu_module.c_menu, "run", run),
+            patch.object(input_module, "reset"),
+            patch.object(input_module, "print_processing_status") as progress,
+        ):
+            result = input_module.select("Groups", self.make_items(), itemsOnPage=25)
+        self.assertIsNone(result.item)
+        progress.assert_not_called()
+
+    def test_explicit_f_choice_is_not_shadowed_and_bindings_are_local(self):
+        outer = c_menu_module.c_menu()
+        key = "\x1b[6~"
+        original = lambda _item: None
+        outer.keyBind(key, original)
+
+        def run(menu):
+            menu.onShowMenu()
+            self.assertEqual([row.choice for row in menu.menu], ["f"])
+            self.assertIs(outer._c_menu__regKeys[key], original)
+            self.assertIsNot(menu._c_menu__regKeys, outer._c_menu__regKeys)
+            menu.accept(menu.menu[0])
+
+        with (
+            patch.object(c_menu_module.c_menu, "run", run),
+            patch.object(input_module, "reset"),
+            patch.object(input_module, "print_processing_status"),
+        ):
+            result = input_module.select(
+                "Choose", [input_module.select_item("Custom", choice="f", data=7)],
+                itemsOnPage=25,
+            )
+        self.assertEqual(result.item.data, 7)
+        self.assertIs(outer._c_menu__regKeys[key], original)
+
+    def test_invalid_page_size_does_not_change_legacy_input(self):
+        for size in (-1, 101, True, "25"):
+            with self.subTest(size=size), self.assertRaises(ValueError):
+                input_module.select("Groups", self.make_items(), itemsOnPage=size)
+
+
 if __name__ == "__main__":
     unittest.main()
