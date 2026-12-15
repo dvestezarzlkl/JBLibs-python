@@ -2,7 +2,9 @@
 
 Soubor pomocných knihoven pro python, changelog viz git změny
 
-v1.2.64
+v1.2.65
+
+Menu information rows use `c_menu_item(text)` without a shortcut. Disabled actions no longer show an automatic OFF marker; the application supplies the actual concise status. Dynamic menu sizing is unchanged.
 
 ## Paged selection
 

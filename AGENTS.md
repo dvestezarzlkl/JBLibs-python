@@ -2,6 +2,8 @@
 
 ## Shared terminal interaction contract
 
+- Use `c_menu_item(text)` without a choice/callback for static text. Disabled actions render an empty shortcut; do not imply an application is OFF merely because an action cannot be selected. Keep `atRight` concise (state/count/value), split longer diagnostics into separate bounded informational menu rows; preserve dynamic width rather than inflating the entire menu with an exception message.
+
 - Long generic choice lists opt into `input.select(..., itemsOnPage=N)`; use its existing `c_menu` pagination/filter flow rather than a new input API. `0` preserves old behavior; stable choice/data across pages, cancel never returns a navigation item, and menu key bindings are instance-local.
 
 - `c_menu`, `input.py` and `term.py` are shared framework code. Fix generic terminal/menu/input behavior here, not separately in each consumer.

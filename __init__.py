@@ -1,4 +1,6 @@
-__version__ = "1.2.64"
+__version__ = "1.2.65"
+
+# 1.2.65: render information and unavailable actions without false OFF markers
 
 # 1.2.64: optional select() pagination/filter; instance-local c_menu keys
 
