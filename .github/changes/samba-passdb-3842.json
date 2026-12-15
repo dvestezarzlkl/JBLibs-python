@@ -1,0 +1,54 @@
+{
+  "version": 1,
+  "commit_message": "Integrate optional Samba password hooks and version 1.2.67",
+  "replacements": [
+    {
+      "path": "__init__.py",
+      "old": "__version__ = \"1.2.66\"",
+      "new": "__version__ = \"1.2.67\"",
+      "expected": 1
+    },
+    {
+      "path": "Readme.md",
+      "old": "v1.2.66",
+      "new": "v1.2.67\n\nLocal Samba passdb lifecycle: explicit create/password update/delete for ordinary local system users; see [samba_passdb.md](samba_passdb.md). Optional Unix password hooks retain the previous lock state and report partial results.",
+      "expected": 1
+    },
+    {
+      "path": "AGENTS.md",
+      "old": "## Versioning and verification\n",
+      "new": "## Versioning and verification\n\n- Generic local Samba passdb lifecycle belongs in `samba_passdb.py`: supported standalone local backends only, no implicit Unix sync, verified local identity and passdb read-back, secrets through stdin only, protect UID0 and the app-owned SFTP service account. Ordinary user workflows must never reset service credentials or edit shares/ACL. A Unix/Samba two-backend change is not atomic; report partial failure explicitly.\n",
+      "expected": 1
+    },
+    {
+      "path": "systemUserManager.py",
+      "old": "    def createSysUser():",
+      "new": "    def createSysUser(*, before_create=None, after_password=None):",
+      "expected": 1
+    },
+    {
+      "path": "systemUserManager.py",
+      "old": "        pwd = get_pwd_confirm(f\"{TXT_SSH_MNG_005}: \")",
+      "new": "        if before_create is not None:\n            if error := before_create(username):\n                return error\n        pwd = get_pwd_confirm(f\"{TXT_SSH_MNG_005}: \")",
+      "expected": 1
+    },
+    {
+      "path": "systemUserManager.py",
+      "old": "            print(TXT_SSH_MNG_004.format(name=username))",
+      "new": "            if after_password is not None:\n                if error := after_password(username, pwd):\n                    return error\n            print(TXT_SSH_MNG_004.format(name=username))",
+      "expected": 1
+    },
+    {
+      "path": "systemUserManager.py",
+      "old": "    def changeSystemUserPwd(username: str) -> Union[str, None]:",
+      "new": "    def changeSystemUserPwd(username: str, *, after_password=None) -> Union[str, None]:",
+      "expected": 1
+    },
+    {
+      "path": "systemUserManager.py",
+      "old": "        print(TXT_SSH_MNG_033.format(name=username))",
+      "new": "        if after_password is not None:\n            if error := after_password(username, pwd):\n                return error\n        print(TXT_SSH_MNG_033.format(name=username))",
+      "expected": 1
+    }
+  ]
+}
