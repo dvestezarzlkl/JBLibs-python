@@ -10,7 +10,7 @@ from libs.JBLibs import helper as jblibs_helper
 # full SysApps logging/config bootstrap. Unit tests isolate the systemd API
 # rather than changing that established lifecycle.
 with patch.object(jblibs_helper, "loadLng", return_value=None):
-    from libs.JBLibs.systemdService import c_unit, c_unit_status
+    from libs.JBLibs.systemdService import c_service, c_unit, c_unit_status
 
 
 def status(active_state: str) -> c_unit_status:
@@ -27,6 +27,13 @@ def unit() -> c_unit:
 
 
 class SystemdResetFailedTests(unittest.TestCase):
+    def test_explicit_dotted_service_name_keeps_its_suffix(self):
+        with patch("libs.JBLibs.systemdService.haveSystemd", return_value=True):
+            target = c_service("php8.2-fpm.service")
+            self.assertEqual(target.fullName, "php8.2-fpm.service")
+            with self.assertRaises(ValueError):
+                c_service("php8.2-fpm.timer")
+
     def test_non_failed_unit_is_already_converged(self):
         target = unit()
         with patch.object(target, "status", return_value=status("inactive")), patch(

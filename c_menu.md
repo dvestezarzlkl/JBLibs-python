@@ -4,6 +4,15 @@ Třída `c_menu` poskytuje rámec pro vytváření a správu interaktivních kon
 
 generováno pomocí *ChatGPT 4o Canvas'
 
+## Společný výběr voleb
+
+Pro jednu volbu používej `input.select()`. Zaškrtávací dialog používá
+`input.select_check()` nad stejným selektorem. Jednotlivé položky jsou
+`select_item(label, data=key)` s unikátním řetězcovým klíčem. Dialog vrací
+`SelectCheckResult` s vybranými klíči v pořadí nabídky a příznakem `saved`.
+Esc vrací `None` a původní volby se nemění. Nepiš do spotřebitele druhou
+smyčku pro přepínání checkboxů ani ruční čtení kláves.
+
 ## Aktualizovaný přehled tříd
 
 ### 1. `c_menu_item`

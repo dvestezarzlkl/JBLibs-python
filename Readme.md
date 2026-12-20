@@ -2,7 +2,16 @@
 
 Soubor pomocných knihoven pro python, changelog viz git změny
 
-v1.2.69
+v1.2.70
+
+Kompletní [mapa modulů a jejich kontraktů](MODULES.md) je výchozí bod
+pro hledání existujícího API v JBLibs.
+
+`input.select_check()` provides a shared ordered checkbox selection over
+`select()`, with save, clear and ESC cancellation. `c_service` accepts explicit
+dotted systemd unit names such as `php8.2-fpm.service`. Use the shared
+`available_service_actions()` and `run_service_action()` for menus that need
+consistent lifecycle choices and state verification.
 
 SSH security: locale-independent effective sudo probes distinguish verified policy denial from unknown/error.
 

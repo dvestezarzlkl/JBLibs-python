@@ -152,3 +152,10 @@ použít před vlastním rollbackem bez zavedení druhého systemd backendu.
 ## Závěr
 
 Tento manuál popisuje strukturu tříd a hlavní funkce pro správu `systemd` služeb a časovačů. Třídy `c_service` a `c_timer` umožňují efektivní práci s jednotkami a časovači přímo z Pythonu, což poskytuje flexibilitu při automatizaci správy služeb na systémech Linux. Kromě základních operací jako je spouštění, zastavování nebo povolování služeb, poskytují třídy nástroje pro detailní práci s konfigurací a sledování stavu. Díky tomu mohou vývojáři snadno vytvářet a spravovat služby, definovat jejich parametry a sledovat jejich stav. To vše je integrováno do intuitivního rozhraní, které usnadňuje práci s `systemd` přímo z vašeho kódu.
+### Sdílené ovládání služby z menu
+
+`c_service("php8.2-fpm.service")` přijímá i explicitní názvy jednotek s tečkou.
+`available_service_actions()` vybírá akce podle ověřeného stavu.
+`run_service_action()` volá existující metody `c_service` a ověřuje stav
+po operaci. U restartu vyžaduje změnu PID hlavního procesu. Potvrzení dopadu
+operace a výběr spravované jednotky zůstávají v aplikaci.

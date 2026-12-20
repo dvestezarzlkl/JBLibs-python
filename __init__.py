@@ -1,4 +1,6 @@
-__version__ = "1.2.69"
+__version__ = "1.2.70"
+
+# 1.2.70: shared select_check() and dotted systemd unit names
 
 # 1.2.66: shared fresh-SSH acknowledgement one-liners with all IPv4/IPv6 addresses
 

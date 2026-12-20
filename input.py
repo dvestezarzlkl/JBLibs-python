@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from dataclasses import dataclass
+
 import bcrypt,os
 from .lng.default import * 
 from .helper import loadLng
@@ -19,7 +21,7 @@ from typing import TYPE_CHECKING
 if TYPE_CHECKING:
     from .c_menu import c_menu_block_items
     
-__VERSION__ = "3.3.1"
+__VERSION__ = "3.4.0"
     
 confirm_choices: list[tuple[str, str]] = [
     ['y', TXT_INPUT_YES],
@@ -1137,6 +1139,59 @@ def inputCliSize(
             continue
         
         return cliSize(x)
+
+@dataclass(frozen=True)
+class SelectCheckResult:
+    selected: tuple[str, ...]
+    saved: bool
+
+
+def select_check(
+    message: str,
+    choices: list[select_item],
+    current: tuple[str, ...],
+    *,
+    title: str,
+    save_label: str,
+    clear_label: str,
+    width: int = 0,
+    context: Callable[[tuple[str, ...]], c_menu_block_items] | None = None,
+    manage_label: str | None = None,
+) -> SelectCheckResult | None:
+    """Use select() to edit ordered checkboxes identified by select_item.data.
+
+    Choice data must be unique strings. Esc discards the temporary selection;
+    the optional manage action exits without accepting it.
+    """
+    keys = tuple(item.data for item in choices)
+    if any(not isinstance(key, str) for key in keys) or len(set(keys)) != len(keys):
+        raise ValueError("Checkbox choices must have unique string data")
+    selected = set(current) & set(keys)
+    while True:
+        ordered = tuple(key for key in keys if key in selected)
+        options = [
+            select_item(f"[{'x' if item.data in selected else ' '}] {item.label}",
+                        str(index), ("toggle", item.data))
+            for index, item in enumerate(choices, 1)
+        ]
+        options.extend([
+            select_item(save_label, "s", ("save", "")),
+            select_item(clear_label, "c", ("clear", "")),
+        ])
+        if manage_label is not None:
+            options.append(select_item(manage_label, "m", ("manage", "")))
+        result = select(message, options, width, title=title,
+                        subTitle=context(ordered) if context else "", processingText="")
+        if not result or result.item is None:
+            return None
+        action, key = result.item.data
+        if action in ("save", "manage"):
+            return SelectCheckResult(ordered, action == "save")
+        if action == "clear":
+            selected.clear()
+        else:
+            selected.symmetric_difference_update({key})
+
 
 def selectDir(
         dir:str|None,

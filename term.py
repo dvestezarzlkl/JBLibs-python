@@ -13,6 +13,16 @@ ANSI_ESCAPE_RE: re.Pattern = re.compile(
     r'\x1B(?:[@-Z\\-_]|\[[0-?]*[ -/]*[@-~])'
 )
 
+class TerminalKey(str, enum.Enum):
+    """Canonical sequence constants for menu bindings outside key decoding."""
+
+    PAGE_UP = "\x1b[5~"
+    PAGE_DOWN = "\x1b[6~"
+    HOME = "\x1b[H"
+    END = "\x1b[F"
+    F3 = "\x1bOR"
+
+
 def savePos() -> None:
     """Uloží aktuální pozici kurzoru na obrazovce
     

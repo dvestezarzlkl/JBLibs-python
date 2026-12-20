@@ -7,6 +7,7 @@ loadLng()
 import subprocess,os
 from typing import List, Union, Dict
 from datetime import datetime
+from enum import Enum
 from dateutil.parser import parse as parser_parse
 from .format import strTime,strTimeUSec,bytesVal,bytesTx
 from .term import en_color,text_color
@@ -412,7 +413,7 @@ class c_unit:
         else:
             self._postfix = ".service"
         
-        x=service_name.split(".")
+        x=service_name.rsplit(".", 1)
         if len(x) > 1:
             if x[1]!=self._postfix.replace(".",""):
                 raise ValueError(TXT_C_UNIT_servUnitType)
@@ -1031,6 +1032,44 @@ class c_service(c_unit):
             return x
         return None
     
+class ServiceAction(Enum):
+    START = "Start"
+    STOP = "Stop"
+    RESTART = "Restart"
+    ENABLE = "Enable at boot"
+    DISABLE = "Disable at boot"
+
+
+def available_service_actions(service: c_service, status: c_service_status) -> tuple[ServiceAction, ...]:
+    """Offer start or stop/restart and the inverse of the current boot policy."""
+    run = (ServiceAction.STOP, ServiceAction.RESTART) if service.running(status) else (ServiceAction.START,)
+    boot = ServiceAction.DISABLE if service.enabled(status) else ServiceAction.ENABLE
+    return (*run, boot)
+
+
+def run_service_action(service: c_service, action: ServiceAction) -> bool:
+    """Call the existing lifecycle method and verify the resulting state."""
+    before = service.status()
+    if before is None:
+        return False
+    operations = {
+        ServiceAction.START: service.start, ServiceAction.STOP: service.stop,
+        ServiceAction.RESTART: service.restart, ServiceAction.ENABLE: service.enable,
+        ServiceAction.DISABLE: service.disable,
+    }
+    operations[action]()
+    after = service.status()
+    if after is None:
+        return False
+    if action in (ServiceAction.ENABLE, ServiceAction.DISABLE):
+        return service.enabled(after) == (action is ServiceAction.ENABLE)
+    if action is ServiceAction.RESTART:
+        return service.running(after) and 0 < after.MainPID != before.MainPID
+    if action is ServiceAction.STOP:
+        return after.ActiveState == "inactive"
+    return service.running(after)
+
+
 class c_timer(c_unit):
     service : c_service|None
     
