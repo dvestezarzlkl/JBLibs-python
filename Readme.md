@@ -23,6 +23,50 @@ Local Samba passdb lifecycle: explicit create/password update/delete for ordinar
 
 Menu information rows use `c_menu_item(text)` without a shortcut. Disabled actions no longer show an automatic OFF marker; the application supplies the actual concise status. Dynamic menu sizing is unchanged. `select()` additionally accepts choice-less `c_menu_item(text)` information rows alongside `select_item` choices; those rows participate in filtering but cannot be returned as an accepted choice. `systemUserManager.set_user_primary_group` changes an explicitly confirmed local primary GID with identity and membership verification; standard usermod home ownership effects apply.
 
+## Povinná konfigurace hostitelské aplikace
+
+Aplikace, která používá `initLogging()`, `getLogger()` nebo importuje
+`c_menu`, musí mít importovatelnou konfiguraci logování. Kořen projektu
+se složkou `libs/` musí být v importní cestě Pythonu. V novém projektu
+nastav v souboru `libs/app/cfg.py` neprázdnou absolutní cestu.
+
+```python
+LOG_DIR: str = "/var/log/moje_aplikace"
+```
+
+`initLogging()` nejdřív zkouší importovat `libs.config` ze staršího souboru
+`libs/config.py`. Při úspěšném importu má tento modul přednost a musí také
+obsahovat platné `LOG_DIR`. Na `libs.app.cfg` se přechází pouze při
+`ImportError`. Chybějící hodnota v úspěšně importovaném `libs.config` tento
+přechod nevyvolá.
+
+Setup má vytvořit `LOG_DIR` před prvním importem, který inicializuje
+logování. Vlastníka a práva nastav podle účtu, pod kterým aplikace běží, aby
+mohl vytvářet a rotovat logy. Použij adresář aplikace mimo checkout a
+submodul. Pokud při prvním spuštění chybí oba konfigurační moduly i
+výchozí adresář `log` vedle spouštěcího skriptu, současný helper může po
+vytvoření adresáře skončit chybou při přístupu k `cfg.LOG_DIR`. Již
+existující adresář tento problém může zakrýt.
+
+Po setupu spusť rychlou kontrolu z kořene nového projektu v čistém venv
+s nainstalovanými závislostmi. Spusť ji pod stejným účtem jako aplikaci.
+
+```bash
+python - <<'PY'
+from pathlib import Path
+from uuid import uuid4
+
+from libs.app.cfg import LOG_DIR
+from libs.JBLibs.c_menu import c_menu
+from libs.JBLibs.helper import getLogger
+
+marker = f"jblibs-logging-smoke {uuid4()}"
+getLogger("smoke").warning(marker)
+log_file = Path(LOG_DIR) / "app.log"
+assert marker in log_file.read_text(encoding="utf-8"), log_file
+PY
+```
+
 ## Paged selection
 
 `input.select(..., itemsOnPage=25)` opts into paginated choices with PgUp/PgDn, Home/End and F3 (or `f` when available) case-insensitive regular-expression filtering of labels. Empty filter clears it; invalid regex and cancel leave the prior filter intact. The original choices and data remain unchanged across pages. `itemsOnPage=0` is the backward-compatible default. Menu key bindings are instance-local. The filter checks display labels only, not the associated data payload. Section labels and separators are preserved in unfiltered pages; filtered pages contain matching selectable rows only. Navigation and invalid filter input never emit accepted-choice feedback. No extra terminal framework or input API is required.
