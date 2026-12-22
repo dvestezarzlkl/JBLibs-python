@@ -21,7 +21,7 @@ from typing import TYPE_CHECKING
 if TYPE_CHECKING:
     from .c_menu import c_menu_block_items
     
-__VERSION__ = "3.4.0"
+__VERSION__ = "3.5.0"
     
 confirm_choices: list[tuple[str, str]] = [
     ['y', TXT_INPUT_YES],
@@ -732,7 +732,7 @@ def select(
             TXT_PROCESSING_CHOICE, prázdný string ji vypne. {value}/%v% = label.
         itemsOnPage (int): 0 zachovává původní nestránkovaný výběr. 1–100
             zapíná stránkování a filtr popisků (regexp, bez rozlišení velikosti).
-            PgUp/PgDn, Home/End, F3; f pokud nekoliduje s vlastní volbou.
+            PgUp/PgDn, Home/End, F3 filtruje, F5 překreslí nabídku.
             Čísla/choice a data položek zůstávají stabilní při filtrování.
 
     Returns:
@@ -834,13 +834,6 @@ def select(
                 self.pattern = None
                 self.accepted = None
                 self.rows = tuple(menuItems)
-                self.filter_choice = (
-                    "" if any(
-                        isinstance(row, c_menu_item)
-                        and row.choice.lower().startswith("f")
-                        for row in self.rows
-                    ) else "f"
-                )
                 for row in self.rows:
                     if isinstance(row, c_menu_item) and row.enabled and row.choice:
                         row.onSelect = self.accept
@@ -872,18 +865,15 @@ def select(
                 self.menu = list(visible[start:start + itemsOnPage])
                 if not visible:
                     self.menu.append(c_menu_item(TXT_SELECT_NO_MATCHES))
-                if self.filter_choice:
-                    self.menu.extend([
-                        None,
-                        c_menu_item(TXT_SELECT_FILTER, self.filter_choice,
-                                    self.set_filter, processingText=""),
-                    ])
                 self.afterMenu = [
                     "-",
                     (TXT_SELECT_COUNT, str(len(options))),
                     (TXT_SELECT_PAGE, f"{self.page + 1} / {self.pages}"),
                     (TXT_SELECT_FILTER, self.pattern.pattern if self.pattern else "-"),
-                    TXT_SELECT_NAVIGATION,
+                    TXT_SELECT_NAVIGATION.format(
+                        f3=text_color("F3", en_color.BRIGHT_CYAN),
+                        f5=text_color("F5", en_color.BRIGHT_CYAN),
+                    ),
                 ]
 
             def refresh_page(self, page):
@@ -904,6 +894,7 @@ def select(
                 self.refresh_page(self.pages - 1)
 
             def set_filter(self, _item):
+                cls()
                 value = get_input(TXT_SELECT_FILTER_PROMPT, accept_empty=True, maxLen=200)
                 if value is None:
                     return None

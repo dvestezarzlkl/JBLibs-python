@@ -217,7 +217,7 @@ class PagedSelectTests(unittest.TestCase):
         with (
             patch.object(c_menu_module.c_menu, "run_refresh", refresh),
             patch.object(c_menu_module, "getKey", side_effect=[
-                "\x1b[6~", "\x1bOR", "4", "9", "\r",
+                "\x1b[6~", "\x1bOR", "\x1b[15~", "4", "9", "\r",
             ]),
             patch.object(input_module, "get_input", return_value="group-4[89]"),
             patch.object(c_menu_module, "sleep"),
@@ -248,6 +248,31 @@ class PagedSelectTests(unittest.TestCase):
             result = input_module.select("Groups", self.make_items(), itemsOnPage=25)
         self.assertIsNone(result.item)
         progress.assert_not_called()
+
+    def test_filter_is_only_f3_and_clears_screen_before_prompt(self):
+        calls = []
+
+        def run(menu):
+            menu.onShowMenu()
+            self.assertEqual([row.choice for row in menu.menu], ["1"])
+            self.assertIn(term_module.text_color("F3", term_module.en_color.BRIGHT_CYAN), menu.afterMenu[-1])
+            self.assertIn(term_module.text_color("F5", term_module.en_color.BRIGHT_CYAN), menu.afterMenu[-1])
+            for key in ("\x1bOR", "\x1b[13~"):
+                menu._c_menu__regKeys[key](None)
+            self.assertIsNone(menu.pattern)
+            self.assertIsNone(menu.accepted)
+
+        with (
+            patch.object(c_menu_module.c_menu, "run", run),
+            patch.object(input_module, "cls", side_effect=lambda: calls.append("clear")),
+            patch.object(input_module, "get_input", side_effect=lambda *a, **k: calls.append("prompt")),
+            patch.object(input_module, "reset"),
+        ):
+            result = input_module.select(
+                "Choose", [input_module.select_item("Only item", data=7)], itemsOnPage=12,
+            )
+        self.assertIsNone(result.item)
+        self.assertEqual(calls, ["clear", "prompt", "clear", "prompt"])
 
     def test_explicit_f_choice_is_not_shadowed_and_bindings_are_local(self):
         outer = c_menu_module.c_menu()

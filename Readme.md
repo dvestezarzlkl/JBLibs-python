@@ -2,7 +2,7 @@
 
 Soubor pomocných knihoven pro python, changelog viz git změny
 
-v1.2.70
+v1.2.71
 
 Kompletní [mapa modulů a jejich kontraktů](MODULES.md) je výchozí bod
 pro hledání existujícího API v JBLibs.
@@ -69,7 +69,7 @@ PY
 
 ## Paged selection
 
-`input.select(..., itemsOnPage=25)` opts into paginated choices with PgUp/PgDn, Home/End and F3 (or `f` when available) case-insensitive regular-expression filtering of labels. Empty filter clears it; invalid regex and cancel leave the prior filter intact. The original choices and data remain unchanged across pages. `itemsOnPage=0` is the backward-compatible default. Menu key bindings are instance-local. The filter checks display labels only, not the associated data payload. Section labels and separators are preserved in unfiltered pages; filtered pages contain matching selectable rows only. Navigation and invalid filter input never emit accepted-choice feedback. No extra terminal framework or input API is required.
+`input.select(..., itemsOnPage=25)` opts into paginated choices with PgUp/PgDn, Home/End and F3 case-insensitive regular-expression filtering of labels. F5 redraws the current menu without changing the filter or page. The selector does not reserve `f` as a second filter shortcut. Empty filter clears it; invalid regex and cancel leave the prior filter intact. The original choices and data remain unchanged across pages. `itemsOnPage=0` is the backward-compatible default. Menu key bindings are instance-local. The filter checks display labels only, not the associated data payload. Section labels and separators are preserved in unfiltered pages; filtered pages contain matching selectable rows only. Navigation and invalid filter input never emit accepted-choice feedback. No extra terminal framework or input API is required.
 
 ## Systemd recovery
 

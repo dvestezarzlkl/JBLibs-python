@@ -112,7 +112,7 @@ TXT_SELECT_FILTER_INVALID = "Invalid regular expression."
 TXT_SELECT_NO_MATCHES = "No matching options."
 TXT_SELECT_COUNT = "Matches"
 TXT_SELECT_PAGE = "Page"
-TXT_SELECT_NAVIGATION = "PgUp/PgDn, Home/End, F3: filter"
+TXT_SELECT_NAVIGATION = "PgUp/PgDn, Home/End, {f3}: filter, {f5}: redraw"
 
 TXT_SSH_MNG_001 = "Enter username"
 TXT_SSH_MNG_002 = "User {name} already exists"

@@ -96,7 +96,7 @@ TXT_SELECT_FILTER_INVALID = "Neplatný regulární výraz."
 TXT_SELECT_NO_MATCHES = "Žádné odpovídající položky."
 TXT_SELECT_COUNT = "Počet položek"
 TXT_SELECT_PAGE = "Stránka"
-TXT_SELECT_NAVIGATION = "PgUp/PgDn, Home/End, F3: filtr"
+TXT_SELECT_NAVIGATION = "PgUp/PgDn, Home/End, {f3}: filtr, {f5}: překreslit"
 
 TXT_UART_ERR_LEN_MIN = "[ERROR] Délka musí být větší než 0."
 TXT_UART_ERR_LEN_MAX = "[ERROR] Délka je příliš velká (max 1024)."
