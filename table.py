@@ -1,0 +1,155 @@
+"""Declarative tables for terminal output and selectable menu labels."""
+
+from collections.abc import Callable, Iterable, Mapping, Sequence
+from dataclasses import dataclass
+from decimal import Decimal, InvalidOperation, ROUND_HALF_UP, localcontext
+import re
+import unicodedata
+from typing import NamedTuple, cast
+
+from .term import ANSI_ESCAPE_RE, text_remove_terminal_ASCII_ESC
+
+
+CellFormatter = str | Callable[[object], str]
+CellDecorator = Callable[[object, str], str]
+TableRow = Sequence[object] | Mapping[str | int, object]
+_NUM_FORMAT = re.compile(r"num(?:\|(\d+)|\((\d+)\))?")
+
+
+@dataclass(frozen=True)
+class TableField:
+    heading: str
+    format: CellFormatter = "raw"
+    on_done: CellDecorator | None = None
+    max_width: int | None = None
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.heading, str):
+            raise TypeError("A table heading must be a string")
+        if not callable(self.format) and (
+            not isinstance(self.format, str)
+            or (self.format not in ("raw", "int") and not _NUM_FORMAT.fullmatch(self.format))
+        ):
+            raise ValueError(f"Unknown table field format: {self.format}")
+        if self.on_done is not None and not callable(self.on_done):
+            raise TypeError("A table field callback must be callable")
+        if self.max_width is not None and (type(self.max_width) is not int or self.max_width < 1):
+            raise ValueError("A table field width must be a positive integer")
+
+
+TableFieldSpec = TableField | Sequence[str | CellFormatter | CellDecorator | int | None]
+
+
+class TableResult(NamedTuple):
+    text: str
+    max_row_width: int
+
+
+def _field(spec: TableFieldSpec) -> TableField:
+    if isinstance(spec, TableField):
+        return spec
+    if isinstance(spec, str) or not 1 <= len(spec) <= 4:
+        raise ValueError("A table field needs a heading and up to three options")
+    heading, formatter, callback, width = (*spec, *("raw", None, None)[len(spec) - 1:])
+    return TableField(cast(str, heading), cast(CellFormatter, formatter),
+                      cast(CellDecorator | None, callback), cast(int | None, width))
+
+
+def _char_width(char: str) -> int:
+    if unicodedata.category(char) in ("Mn", "Me", "Cf"):
+        return 0
+    return 2 if unicodedata.east_asian_width(char) in ("W", "F") else 1
+
+
+def _visible_width(text: str) -> int:
+    return sum(map(_char_width, text_remove_terminal_ASCII_ESC(text)))
+
+
+def _clip(text: str, width: int | None) -> str:
+    if width is None or _visible_width(text) <= width:
+        return text
+    remaining = width - 1
+    parts: list[str] = []
+    start = 0
+    clipped = False
+    for escape in (*ANSI_ESCAPE_RE.finditer(text), None):
+        end = escape.start() if escape else len(text)
+        if not clipped:
+            for char in text[start:end]:
+                cells = _char_width(char)
+                if cells > remaining:
+                    parts.append("…")
+                    clipped = True
+                    break
+                parts.append(char)
+                remaining -= cells
+        if escape:
+            # Keep style resets from the original cell even after clipping its text.
+            parts.append(escape.group())
+            start = escape.end()
+    return "".join(parts)
+
+
+def _inline(text: str) -> str:
+    return text.replace("\r\n", " ").replace("\r", " ").replace("\n", " ").replace("\t", " ")
+
+
+def _format_cell(raw: object, formatter: CellFormatter) -> str:
+    if callable(formatter):
+        return _inline(formatter(raw))
+    plain = _inline(text_remove_terminal_ASCII_ESC(str(raw))) if raw is not None else ""
+    if formatter == "raw" or not plain:
+        return plain
+    try:
+        number = Decimal(plain)
+    except InvalidOperation:
+        return plain
+    if not number.is_finite():
+        return plain
+    if formatter == "int":
+        return str(int(number))
+    match = _NUM_FORMAT.fullmatch(formatter)
+    assert match is not None
+    precision = match[1] or match[2]
+    if precision is None:
+        return format(number, "f")
+    with localcontext() as context:
+        context.rounding = ROUND_HALF_UP
+        return format(number, f".{int(precision)}f")
+
+
+def render_table(
+    rows: Iterable[TableRow], fields: Mapping[str | int, TableFieldSpec], *, separator: str = " | ",
+) -> TableResult:
+    """Render a header and rows, returning the text and its maximum visible width.
+
+    Mapping rows use the field keys; sequence rows use integer keys or the
+    position of named fields. A shorthand field is
+    `[heading, format, on_done, max_width]` with optional trailing entries.
+    The callback receives the original value and the formatted single-line
+    cell before clipping. Widths ignore terminal escape sequences.
+    """
+    columns = tuple((key, _field(spec)) for key, spec in fields.items())
+    if not columns:
+        return TableResult("", 0)
+    separator = _inline(separator)
+    cells = [tuple(_clip(_inline(field.heading), field.max_width) for _, field in columns)]
+    for row in rows:
+        values = []
+        for position, (key, field) in enumerate(columns):
+            if isinstance(row, Mapping):
+                raw = row.get(key)
+            else:
+                index = key if isinstance(key, int) else position
+                raw = row[index] if 0 <= index < len(row) else None
+            display = _format_cell(raw, field.format)
+            if field.on_done is not None:
+                display = _inline(field.on_done(raw, display))
+            values.append(_clip(display, field.max_width))
+        cells.append(tuple(values))
+    widths = tuple(max(map(_visible_width, column)) for column in zip(*cells, strict=True))
+    lines = [
+        separator.join(cell + " " * (width - _visible_width(cell)) for cell, width in zip(row, widths, strict=True))
+        for row in cells
+    ]
+    return TableResult("\n".join(lines), sum(widths) + (len(widths) - 1) * _visible_width(separator))
