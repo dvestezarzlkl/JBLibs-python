@@ -1,4 +1,6 @@
-__version__ = "1.2.73"
+__version__ = "1.2.74"
+
+# 1.2.74: shared table column alignment and swap process rendering
 
 # 1.2.73: expose individual rendered table rows for interactive menus
 

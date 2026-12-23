@@ -83,3 +83,20 @@ class TableTests(unittest.TestCase):
         ])
         self.assertEqual(text, "\n".join(lines))
         self.assertEqual((width, text_width), (14, 14))
+
+    def test_right_alignment_uses_visible_width_for_heading_and_colored_cells(self) -> None:
+        def finish(_raw: object, text: str) -> str:
+            return term.text_color(text, term.en_color.BRIGHT_YELLOW)
+
+        lines, width = table.render_table_rows(
+            [["sd", 5], ["sda", 12345]], {
+                0: table.TableField("Disk"),
+                1: ["Used", "int", finish, None, "right"],
+            },
+        )
+        self.assertEqual(lines, [
+            "Disk |  Used",
+            "sd   |     " + finish(5, "5"),
+            "sda  | " + finish(12345, "12345"),
+        ])
+        self.assertEqual(width, 12)

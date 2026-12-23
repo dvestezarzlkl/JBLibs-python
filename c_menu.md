@@ -13,6 +13,10 @@ Pro jednu volbu používej `input.select()`. Zaškrtávací dialog používá
 Esc vrací `None` a původní volby se nemění. Nepiš do spotřebitele druhou
 smyčku pro přepínání checkboxů ani ruční čtení kláves.
 
+Pro více sloupců v seznamu položek použij
+[`table.render_table_rows()`](table.md), které vrací hlavičku a řádky
+pro `c_menu_item`. Navigaci, zkratky a data položek dál vlastní `c_menu`.
+
 ## Aktualizovaný přehled tříd
 
 ### 1. `c_menu_item`

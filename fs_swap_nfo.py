@@ -2,9 +2,23 @@
 import os
 import pwd
 import json
+from typing import TypedDict
 from .jbjh import JBJH
 from .format import bytesTx
+from .table import TableField, render_table_rows
+from .term import en_color, text_color
 import argparse
+
+
+class SwapProcess(TypedDict):
+    swap: int
+    pid: int
+    user: str
+    rss: int
+    vsz: int
+    comm: str
+    cmd: str
+
 
 def get_swap(pid:str)->int:
     """Získá velikost VmSwap procesu
@@ -78,16 +92,16 @@ def get_meminfo(pid:str)->tuple[int,int]:
     except Exception:
         return 0, 0
 
-def collect_processes(minswap:int=0)->list[dict]:
+def collect_processes(minswap:int=0)->list[SwapProcess]:
     """Shromáždí informace o procesech využívajících SWAP
     Parameters:
         minswap (int): Minimální velikost VmSwap v kB
     Returns:
-        list[dict]: Seznam procesů s informacemi o SWAP a paměti
+        list[SwapProcess]: Seznam procesů s informacemi o SWAP a paměti
     """
     if (minswap:=JBJH.is_int(minswap)) is None:
         minswap=0
-    procs = []
+    procs: list[SwapProcess] = []
     for pid in os.listdir('/proc'):
         if pid.isdigit():
             swap = get_swap(pid)
@@ -107,38 +121,46 @@ def collect_processes(minswap:int=0)->list[dict]:
                 })
     return sorted(procs, key=lambda x: x['swap'], reverse=True)
 
-def print_table(procs:list[dict]=None, limit:int=20, cmd_limit:int=80, legenda:bool=True):
+def print_table(
+    procs: list[SwapProcess] | None = None, limit: int = 20, cmd_limit: int = 80, legenda: bool = True,
+) -> None:
+    """Print swap statistics with the command column capped at the requested width."""
     if (limit:=JBJH.is_int(limit)) is None:
         limit=20
-    if (cmd_limit:=JBJH.is_int(cmd_limit)) is None:
-        cmd_limit=80    
+    if (cmd_limit:=JBJH.is_int(cmd_limit)) is None or cmd_limit < 1:
+        cmd_limit=80
     if procs is None:
-        procs = collect_processes()        
-    print(f"{'SWAP':>8} {'PID':>6} {'USER':>12} {'RSS':>8} {'VSZ':>8} {'COMM':<20} CMD")
-    for i, p in enumerate(procs[:limit]):
-        cmd = (p['cmd'][:cmd_limit - 3] + '...') if len(p['cmd']) > cmd_limit else p['cmd']
-
-        # Výpočet formátovaných velikostí
-        swap = bytesTx(p['swap'] * 1024)
-        rss  = bytesTx(p['rss'] * 1024)
-        vsz  = bytesTx(p['vsz'] * 1024)
-
-        # Barvy
-        if i == 0:
-            color = '\033[91m'  # červená
-        elif i < 5:
-            color = '\033[93m'  # žlutá
+        procs = collect_processes()
+    fields = {
+        "swap": TableField("SWAP", align="right"),
+        "pid": TableField("PID", align="right"),
+        "user": TableField("USER"),
+        "rss": TableField("RSS", align="right"),
+        "vsz": TableField("VSZ", align="right"),
+        "comm": TableField("COMM"),
+        "cmd": TableField("CMD", max_width=cmd_limit),
+    }
+    data = (
+        (bytesTx(proc["swap"] * 1024), proc["pid"], proc["user"],
+         bytesTx(proc["rss"] * 1024), bytesTx(proc["vsz"] * 1024), proc["comm"], proc["cmd"])
+        for proc in procs[:limit]
+    )
+    rendered = render_table_rows(data, fields, separator=" ")
+    heading, *rows = rendered.rows
+    print(heading)
+    for index, row in enumerate(rows):
+        if index == 0:
+            print(text_color(row, en_color.BRIGHT_RED))
+        elif index < 5:
+            print(text_color(row, en_color.BRIGHT_YELLOW))
         else:
-            color = '\033[0m'
-        reset = '\033[0m'
-
-        print(color + f"{str(swap):>8} {p['pid']:6} {p['user']:12} {str(rss):>8} {str(vsz):>8} {p['comm']:<20} {cmd}" + reset)
+            print(row)
 
     lgHlp=[
         "\nLegenda barev:",
-        "  \033[91mČervená\033[0m - Nejvíce SWAP",
-        "  \033[93mŽlutá\033[0m - Mezi 2. a 5. nejvíce SWAP",
-        "  \033[0mNormální - Ostatní procesy",
+        f"  {text_color('Červená', en_color.BRIGHT_RED)} - Nejvíce SWAP",
+        f"  {text_color('Žlutá', en_color.BRIGHT_YELLOW)} - Mezi 2. a 5. nejvíce SWAP",
+        "  Normální - Ostatní procesy",
         # sloupce
         "\nSloupce výstupu:",
         "  SWAP   - objem dat ve swapu (automaticky k/M/G)",
@@ -152,10 +174,10 @@ def print_table(procs:list[dict]=None, limit:int=20, cmd_limit:int=80, legenda:b
     if legenda:
         print("\n".join(lgHlp))
 
-def print_json(procs:list[dict]=None, limit:int=20):
+def print_json(procs: list[SwapProcess] | None = None, limit: int = 20) -> None:
     """Vytiskne informace o procesech využívajících SWAP ve formátu JSON
     Parameters:
-        procs (list[dict]|None): seznam procesů, pokud None, shromáždí aktuální
+        procs (list[SwapProcess]|None): seznam procesů, pokud None, shromáždí aktuální
         limit (int): maximální počet procesů k zobrazení
     """
     if (limit:=JBJH.is_int(limit)) is None:

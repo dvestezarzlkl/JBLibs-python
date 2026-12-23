@@ -5,13 +5,14 @@ from dataclasses import dataclass
 from decimal import Decimal, InvalidOperation, ROUND_HALF_UP, localcontext
 import re
 import unicodedata
-from typing import NamedTuple, cast
+from typing import Literal, NamedTuple, cast
 
 from .term import ANSI_ESCAPE_RE, text_remove_terminal_ASCII_ESC
 
 
 CellFormatter = str | Callable[[object], str]
 CellDecorator = Callable[[object, str], str]
+ColumnAlignment = Literal["left", "right"]
 TableRow = Sequence[object] | Mapping[str | int, object]
 _NUM_FORMAT = re.compile(r"num(?:\|(\d+)|\((\d+)\))?")
 
@@ -22,6 +23,7 @@ class TableField:
     format: CellFormatter = "raw"
     on_done: CellDecorator | None = None
     max_width: int | None = None
+    align: ColumnAlignment = "left"
 
     def __post_init__(self) -> None:
         if not isinstance(self.heading, str):
@@ -35,6 +37,8 @@ class TableField:
             raise TypeError("A table field callback must be callable")
         if self.max_width is not None and (type(self.max_width) is not int or self.max_width < 1):
             raise ValueError("A table field width must be a positive integer")
+        if self.align not in ("left", "right"):
+            raise ValueError("A table field alignment must be left or right")
 
 
 TableFieldSpec = TableField | Sequence[str | CellFormatter | CellDecorator | int | None]
@@ -53,11 +57,12 @@ class TableRowsResult(NamedTuple):
 def _field(spec: TableFieldSpec) -> TableField:
     if isinstance(spec, TableField):
         return spec
-    if isinstance(spec, str) or not 1 <= len(spec) <= 4:
-        raise ValueError("A table field needs a heading and up to three options")
-    heading, formatter, callback, width = (*spec, *("raw", None, None)[len(spec) - 1:])
+    if isinstance(spec, str) or not 1 <= len(spec) <= 5:
+        raise ValueError("A table field needs a heading and up to four options")
+    heading, formatter, callback, width, align = (*spec, *("raw", None, None, "left")[len(spec) - 1:])
     return TableField(cast(str, heading), cast(CellFormatter, formatter),
-                      cast(CellDecorator | None, callback), cast(int | None, width))
+                      cast(CellDecorator | None, callback), cast(int | None, width),
+                      cast(ColumnAlignment, align))
 
 
 def _char_width(char: str) -> int:
@@ -130,7 +135,7 @@ def render_table_rows(
 
     Mapping rows use the field keys; sequence rows use integer keys or the
     position of named fields. A shorthand field is
-    `[heading, format, on_done, max_width]` with optional trailing entries.
+    `[heading, format, on_done, max_width, align]` with optional trailing entries.
     The callback receives the original value and the formatted single-line
     cell before clipping. Widths ignore terminal escape sequences.
     """
@@ -153,10 +158,13 @@ def render_table_rows(
             values.append(_clip(display, field.max_width))
         cells.append(tuple(values))
     widths = tuple(max(map(_visible_width, column)) for column in zip(*cells, strict=True))
-    lines = [
-        separator.join(cell + " " * (width - _visible_width(cell)) for cell, width in zip(row, widths, strict=True))
-        for row in cells
-    ]
+    lines: list[str] = []
+    for row in cells:
+        aligned: list[str] = []
+        for cell, width, (_, field) in zip(row, widths, columns, strict=True):
+            padding = " " * (width - _visible_width(cell))
+            aligned.append(padding + cell if field.align == "right" else cell + padding)
+        lines.append(separator.join(aligned))
     return TableRowsResult(lines, sum(widths) + (len(widths) - 1) * _visible_width(separator))
 
 

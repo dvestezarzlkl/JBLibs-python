@@ -2,43 +2,14 @@
 
 Soubor pomocných knihoven pro python, changelog viz git změny
 
-v1.2.73
+v1.2.74
 
 Kompletní [mapa modulů a jejich kontraktů](MODULES.md) je výchozí bod
 pro hledání existujícího API v JBLibs.
 
-`JBLibs.table.render_table(rows, fields)` přijímá řádky jako seznamy nebo slovníky
-a vrací dvojici `(text, max_row_width)`. Šířka odpovídá sloupcům terminálu a
-ignoruje barvy. `render_table_rows(rows, fields)` vrací dvojici
-`(list[str], max_row_width)`. První položka seznamu je záhlaví. Další položky
-odpovídají vstupním řádkům ve stejném pořadí a lze je předat do `c_menu_item`.
-Oba výstupy používají jeden renderer. `TableField` i zkrácený zápis
-`[hlavička, formát, on_done, max_width]` mají stejný kontrakt.
-
-```python
-from libs.JBLibs.table import render_table
-from libs.JBLibs.term import en_color, text_color
-
-
-def color_state(raw: object, formatted: str) -> str:
-    return text_color(formatted, en_color.BRIGHT_GREEN) if raw == "Aktuální" else formatted
-
-
-rows = [{"name": "PHP 8.2", "state": "Aktuální", "value": 1.235}]
-text, max_row_width = render_table(rows, {
-    "name": ["Název", "raw", None, 18],
-    "state": ["Stav", "raw", color_state],
-    "value": ["Hodnota", "num|2"],
-})
-```
-
-Hlavička může být text získaný přes `loadLng()`. Formát `raw` převede hodnotu
-na text, `int` na celé číslo a `num|2` nebo `num(2)` zobrazí dvě desetinná
-místa. Formát může být také funkce `formatter(raw) -> str`.
-`on_done(raw, formatted) -> str` se volá po formátování a před omezením šířky.
-Je-li zadané `max_width`, omezí hlavičku i buňky a přidá výpustku.
-Klíče vybírají hodnoty ze slovníku. U řádku v seznamu vybírá číselný klíč index
-a pojmenovaný klíč pořadí podle definice sloupců.
+[Příručka terminálových tabulek](table.md) popisuje `render_table_rows()` pro
+položky menu a `render_table()` pro výpis. Obsahuje definici sloupců, barvy,
+šířky, zarovnání a příklad napojení na `c_menu_item`.
 
 `input.select_check()` provides a shared ordered checkbox selection over
 `select()`, with save, clear and ESC cancellation. `c_service` accepts explicit
