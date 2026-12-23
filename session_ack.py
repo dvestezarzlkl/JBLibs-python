@@ -18,7 +18,7 @@ import re
 import secrets
 import tempfile
 import time
-from typing import Mapping
+from typing import Iterable, Mapping
 
 
 _TOKEN_RE = re.compile(r"^[A-F0-9]{8}$")
@@ -173,14 +173,30 @@ def ssh_ack_remote_command(username: str, remote_args: tuple[str, ...]) -> str:
     return " ".join((() if username == "root" else ("sudo",)) + remote_args)
 
 
+def normalize_ssh_ack_identity_file(value: str | None) -> str | None:
+    """Validate an optional client path without accessing it on the server."""
+    if value is None:
+        return None
+    if not isinstance(value, str) or re.search(r"[\x00-\x1f\x7f-\x9f\u2028\u2029]", value):
+        raise SessionAckError("Invalid SSH identity file path.")
+    stripped = value.strip()
+    if not stripped:
+        return None
+    path = stripped[1:-1] if stripped.startswith('"') and stripped.endswith('"') else value
+    if not path.strip() or '"' in path:
+        raise SessionAckError("Invalid SSH identity file path.")
+    return path
+
+
 def build_ssh_ack_commands(
     username: str,
     remote_args: tuple[str, ...],
     *,
-    ports=None,
-    interfaces=None,
+    ports: Iterable[int] | None = None,
+    interfaces: Iterable[object] | None = None,
     auth_variants: tuple[tuple[str, tuple[str, ...]], ...] = (("SSH", ()),),
     session: SessionInfo | None = None,
+    identity_file: str | None = None,
 ) -> tuple[tuple[str, str], ...]:
     """Build advisory, copy/paste SSH one-liners for a new transport.
 
@@ -188,10 +204,18 @@ def build_ssh_ack_commands(
     interface address, and prefer the known current server endpoint.  Never
     execute SSH or change ACK authorization.  Missing discovery leaves the
     caller's standalone remote command available as a fallback.
+
+    An optional client identity_file adds -i and IdentitiesOnly=yes to the
+    variants that can use a key. The path is rendered as a PowerShell literal.
     """
     if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_.-]*", username):
         return ()
     remote = ssh_ack_remote_command(username, remote_args)
+    identity_path = normalize_ssh_ack_identity_file(identity_file)
+    identity_options: tuple[str, ...] = ()
+    if identity_path is not None:
+        escaped = re.sub(r"['\u2018-\u201b]", lambda quote: quote.group(0) * 2, identity_path)
+        identity_options = ("-o", "IdentitiesOnly=yes", "-i", f"'{escaped}'")
     if ports is None:
         from .ssh_security import get_ssh_ports
         try:
@@ -270,9 +294,10 @@ def build_ssh_ack_commands(
                 row_label += f":{port}"
             if len(auth_variants) > 1:
                 row_label += f" / {variant}"
+            key_options = () if "PubkeyAuthentication=no" in options else identity_options
             parts = [
                 "ssh", "-t", "-o", "ControlMaster=no", "-o", "ControlPath=none",
-                *options, "-p", str(port), f"{username}@{address}", f'"{remote}"',
+                *options, *key_options, "-p", str(port), f"{username}@{address}", f'"{remote}"',
             ]
             rows.append((row_label, " ".join(parts)))
     return tuple(rows)

@@ -10,16 +10,53 @@ from libs.JBLibs.session_ack import (
     SessionAckError,
     SessionInfo,
     acknowledge_pending,
+    build_ssh_ack_commands,
     create_pending_ack,
     current_session_info,
     is_pending_acknowledged,
+    normalize_ssh_ack_identity_file,
 )
 
 
 class SessionAckTests(unittest.TestCase):
+    def test_ack_identity_is_one_literal_powershell_argument_for_key_variants(self):
+        windows_path = r"C:\SSH keys\O'Neil-‘dev’-$key"
+        common = dict(
+            ports=(), interfaces=(),
+            session=SessionInfo("192.0.2.8 41000 192.0.2.3 2222"),
+            auth_variants=(
+                ("PWD+TOTP", ("-o", "PubkeyAuthentication=no")),
+                ("KEY", ("-o", "PreferredAuthentications=publickey")),
+            ),
+        )
+        rows = build_ssh_ack_commands(
+            "alice", ("sys_apps", "ssh-ack", "AABBCCDD"),
+            identity_file=f'"{windows_path}"', **common,
+        )
+        original = build_ssh_ack_commands("alice", ("sys_apps", "ssh-ack", "AABBCCDD"), **common)
+        self.assertEqual(rows[0], original[0])
+        self.assertEqual(rows[1][1], original[1][1].replace(
+            "-p 2222",
+            r"-o IdentitiesOnly=yes -i 'C:\SSH keys\O''Neil-‘‘dev’’-$key' -p 2222",
+        ))
+
+    def test_ack_identity_path_normalization(self):
+        self.assertIsNone(normalize_ssh_ack_identity_file(None))
+        self.assertIsNone(normalize_ssh_ack_identity_file("  "))
+        self.assertEqual(
+            normalize_ssh_ack_identity_file(r'  "C:\SSH keys\dev"  '),
+            r"C:\SSH keys\dev",
+        )
+        copied = normalize_ssh_ack_identity_file('" leading and trailing spaces "')
+        self.assertEqual(copied, " leading and trailing spaces ")
+        self.assertEqual(normalize_ssh_ack_identity_file(copied), copied)
+        for path in ('C:\\bad"name', '""', "first\nsecond", "key\x1b", "key\u2028tail"):
+            with self.subTest(path=path):
+                with self.assertRaises(SessionAckError):
+                    normalize_ssh_ack_identity_file(path)
+
     def test_ack_one_liner_all_addresses_and_new_transport(self):
         from types import SimpleNamespace
-        from libs.JBLibs.session_ack import build_ssh_ack_commands
 
         interfaces = [
             SimpleNamespace(
@@ -44,8 +81,6 @@ class SessionAckTests(unittest.TestCase):
             self.assertNotIn("fe80", cmd)
 
     def test_ack_one_liner_root_fallback_and_profile(self):
-        from libs.JBLibs.session_ack import build_ssh_ack_commands
-
         rows = build_ssh_ack_commands(
             "root", ("sys_apps", "ssh-ack", "AABBCCDD"),
             ports=(), interfaces=(),

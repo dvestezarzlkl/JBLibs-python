@@ -1,4 +1,6 @@
-__version__ = "1.2.74"
+__version__ = "1.2.75"
+
+# 1.2.75: optional PowerShell identity file in shared fresh-SSH commands
 
 # 1.2.74: shared table column alignment and swap process rendering
 

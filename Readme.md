@@ -2,7 +2,7 @@
 
 Soubor pomocných knihoven pro python, changelog viz git změny
 
-v1.2.74
+v1.2.75
 
 Kompletní [mapa modulů a jejich kontraktů](MODULES.md) je výchozí bod
 pro hledání existujícího API v JBLibs.
