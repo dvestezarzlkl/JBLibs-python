@@ -2,14 +2,17 @@
 
 Soubor pomocných knihoven pro python, changelog viz git změny
 
-v1.2.72
+v1.2.73
 
 Kompletní [mapa modulů a jejich kontraktů](MODULES.md) je výchozí bod
 pro hledání existujícího API v JBLibs.
 
 `JBLibs.table.render_table(rows, fields)` přijímá řádky jako seznamy nebo slovníky
 a vrací dvojici `(text, max_row_width)`. Šířka odpovídá sloupcům terminálu a
-ignoruje barvy. `TableField` i zkrácený zápis
+ignoruje barvy. `render_table_rows(rows, fields)` vrací dvojici
+`(list[str], max_row_width)`. První položka seznamu je záhlaví. Další položky
+odpovídají vstupním řádkům ve stejném pořadí a lze je předat do `c_menu_item`.
+Oba výstupy používají jeden renderer. `TableField` i zkrácený zápis
 `[hlavička, formát, on_done, max_width]` mají stejný kontrakt.
 
 ```python

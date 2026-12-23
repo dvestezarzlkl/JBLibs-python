@@ -61,7 +61,25 @@ class TableTests(unittest.TestCase):
     def test_empty_schema_and_invalid_options(self) -> None:
         self.assertEqual(table.render_table([["data"]], {}), ("", 0))
         self.assertEqual(table.render_table([], {0: ["Name"]}), ("Name", 4))
+        self.assertEqual(table.render_table_rows([["data"]], {}), ([], 0))
+        self.assertEqual(table.render_table_rows([], {0: ["Name"]}), (["Name"], 4))
         with self.assertRaises(ValueError):
             table.render_table([], {0: ["Name", "raw", None, 0]})
         with self.assertRaises(ValueError):
             table.render_table([], {0: ["Name", "num|no"]})
+
+    def test_row_and_text_outputs_share_widths_colors_and_cell_boundaries(self) -> None:
+        def finish(_raw: object, formatted: str) -> str:
+            return term.text_color(formatted, term.en_color.BRIGHT_YELLOW)
+
+        data = [["First\nrow", 1.235], ["Second", 2]]
+        fields = {0: ["Name", "raw", None, 6], 1: ["Value", "num|2", finish]}
+        lines, width = table.render_table_rows(iter(data), fields)
+        text, text_width = table.render_table(iter(data), fields)
+        self.assertEqual(lines, [
+            "Name   | Value",
+            "First… | " + finish(None, "1.24") + " ",
+            "Second | " + finish(None, "2.00") + " ",
+        ])
+        self.assertEqual(text, "\n".join(lines))
+        self.assertEqual((width, text_width), (14, 14))

@@ -45,6 +45,11 @@ class TableResult(NamedTuple):
     max_row_width: int
 
 
+class TableRowsResult(NamedTuple):
+    rows: list[str]
+    max_row_width: int
+
+
 def _field(spec: TableFieldSpec) -> TableField:
     if isinstance(spec, TableField):
         return spec
@@ -118,10 +123,10 @@ def _format_cell(raw: object, formatter: CellFormatter) -> str:
         return format(number, f".{int(precision)}f")
 
 
-def render_table(
+def render_table_rows(
     rows: Iterable[TableRow], fields: Mapping[str | int, TableFieldSpec], *, separator: str = " | ",
-) -> TableResult:
-    """Render a header and rows, returning the text and its maximum visible width.
+) -> TableRowsResult:
+    """Render the header and data as individual rows and return their visible width.
 
     Mapping rows use the field keys; sequence rows use integer keys or the
     position of named fields. A shorthand field is
@@ -131,7 +136,7 @@ def render_table(
     """
     columns = tuple((key, _field(spec)) for key, spec in fields.items())
     if not columns:
-        return TableResult("", 0)
+        return TableRowsResult([], 0)
     separator = _inline(separator)
     cells = [tuple(_clip(_inline(field.heading), field.max_width) for _, field in columns)]
     for row in rows:
@@ -152,4 +157,12 @@ def render_table(
         separator.join(cell + " " * (width - _visible_width(cell)) for cell, width in zip(row, widths, strict=True))
         for row in cells
     ]
-    return TableResult("\n".join(lines), sum(widths) + (len(widths) - 1) * _visible_width(separator))
+    return TableRowsResult(lines, sum(widths) + (len(widths) - 1) * _visible_width(separator))
+
+
+def render_table(
+    rows: Iterable[TableRow], fields: Mapping[str | int, TableFieldSpec], *, separator: str = " | ",
+) -> TableResult:
+    """Render a table for printing using the same rows and width as render_table_rows()."""
+    lines, width = render_table_rows(rows, fields, separator=separator)
+    return TableResult("\n".join(lines), width)

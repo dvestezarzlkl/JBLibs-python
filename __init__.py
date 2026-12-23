@@ -1,4 +1,6 @@
-__version__ = "1.2.72"
+__version__ = "1.2.73"
+
+# 1.2.73: expose individual rendered table rows for interactive menus
 
 # 1.2.72: declarative terminal tables with cell formatting, decoration and visible widths
 
