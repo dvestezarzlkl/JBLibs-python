@@ -3,6 +3,9 @@
 Start with [the module map](MODULES.md) before adding or moving a capability.
 Check the owning API and an existing caller, fully annotate changed interfaces,
 and update the map when API ownership or a documented contract changes.
+For menu work read the complete [menu contract](c_menu.md) first: lifecycle
+hooks, item/result types, data mapping, common application base and headers.
+Keep its executable examples and lifecycle tests current when changing behavior.
 
 ## Shared terminal interaction contract
 
@@ -26,6 +29,14 @@ and update the map when API ownership or a documented contract changes.
 - Processing feedback must be flushed before the application callback starts.
 - Terminal key input must frame exactly one CSI/SS3 sequence at its final byte; never read until idle after a complete key. Only a genuinely standalone ESC within the bounded ambiguity window may invoke Back. Ignore unsupported/incomplete escape tokens after registered-key dispatch without clearing selection or treating them as choices. Keep rapid-repeat and fragmented PTY regression tests.
 - Keep the API backward compatible: add new optional parameters only at the end of existing signatures unless a breaking change is explicitly intended. Preserve imported public compatibility names such as term.sleep_ms, even if the defining module no longer calls them; check real consumers before removing re-exports.
+
+## Reference documentation
+
+Use the [decision map](docs/README.md) to choose the owning API and confirm
+platform support. Update the owning reference in the same logical change as
+any public signature, return/cancellation contract, side effect, or platform
+support change. Check its examples against the implementation and update
+the map links when the documented route or owner changes.
 
 ## Versioning and verification
 

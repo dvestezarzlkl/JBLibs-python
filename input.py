@@ -5,7 +5,7 @@ from dataclasses import dataclass
 import bcrypt,os
 from .lng.default import * 
 from .helper import loadLng
-from .term import restoreAndClearDown,savePos,getKey,cls,reset,text_color,en_color,print_processing_status
+from .term import restoreAndClearDown,savePos,getKey,cls,reset,text_color,en_color,print_processing_status,text_remove_terminal_ASCII_ESC
 loadLng()
 
 import re, getpass, importlib
@@ -21,7 +21,7 @@ from typing import TYPE_CHECKING
 if TYPE_CHECKING:
     from .c_menu import c_menu_block_items
     
-__VERSION__ = "3.5.0"
+__VERSION__ = "3.5.1"
     
 confirm_choices: list[tuple[str, str]] = [
     ['y', TXT_INPUT_YES],
@@ -712,6 +712,7 @@ def select(
     subTitle:Union[str,"c_menu_block_items"]="",
     processingText:str|None=None,
     itemsOnPage:int=0,
+    refreshItems: Callable[[], list[select_item | c_menu_item | None]] | None = None,
 ) ->selectReturn:
     """Zobrazí seznam položek a čeká na výběr jedné z nich  
     POZOR, protože využívá menu, tak maže obrazovku
@@ -734,6 +735,8 @@ def select(
             zapíná stránkování a filtr popisků (regexp, bez rozlišení velikosti).
             PgUp/PgDn, Home/End, F3 filtruje, F5 překreslí nabídku.
             Čísla/choice a data položek zůstávají stabilní při filtrování.
+        refreshItems (Callable|None): volitelný provider nových položek při F5.
+            Zachová filtr a platnou stránku; běžná navigace provider nevolá.
 
     Returns:
         Union[select_item,None]: vybraná položka nebo None pokud uživatel zrušil výběr
@@ -758,6 +761,8 @@ def select(
         ```
     """
     from .c_menu import c_menu,c_menu_item,onSelReturn,c_menu_block_items,c_menu_title_label
+    if refreshItems is not None and not callable(refreshItems):
+        raise ValueError('refreshItems must be callable or None')
     if type(itemsOnPage) is not int or not 0 <= itemsOnPage <= 100:
         raise ValueError("itemsOnPage must be an integer from 0 to 100")
     reset()
@@ -786,42 +791,48 @@ def select(
     if not minMessageWidth:
         minMessageWidth=_minMessageWidth    
     
-    cnt=0
-    menuItems = []
-    for i in range(len(items)):
-        if isinstance(items[i], select_item):
-            if not isinstance(items[i].choice, str):
-                items[i].choice = ""
-            else:            
-                items[i].choice = items[i].choice.strip()
-            # max 8 znaků
-            if len(items[i].choice) > 8:
-                items[i].choice = items[i].choice[:8]
-                
-            if not items[i].choice:
-                items[i].choice = str(cnt+1)
-                cnt+=1
-            if not isinstance(items[i].label, str):
-                raise ValueError(f"Item at index {i} has not label")
-            menuItems.append( c_menu_item(
-                items[i].label,
-                items[i].choice,
-                lambda f: onSelReturn(endMenu=True),
-                data=items[i].data,
-                processingText="",
-            ))
-        elif items[i] is None:
-            menuItems.append( None )
-        elif isinstance(items[i], c_menu_title_label):
-            menuItems.append( items[i] )
-        elif (
-            isinstance(items[i], c_menu_item)
-            and not items[i].choice and items[i].onSelect is None
-            and items[i].onAfterSelect is None
-        ):
-            menuItems.append(items[i])
-        else:
-            raise ValueError(f"Item at index {i} is not a selection or informational row")
+    def prepare_items(sourceItems: list[select_item | c_menu_item | None]) -> list[c_menu_item | None]:
+        if not isinstance(sourceItems, list):
+            raise ValueError('refreshItems must return a list')
+        cnt=0
+        menuItems = []
+        for i in range(len(sourceItems)):
+            if isinstance(sourceItems[i], select_item):
+                if not isinstance(sourceItems[i].choice, str):
+                    sourceItems[i].choice = ""
+                else:
+                    sourceItems[i].choice = sourceItems[i].choice.strip()
+                # max 8 znaků
+                if len(sourceItems[i].choice) > 8:
+                    sourceItems[i].choice = sourceItems[i].choice[:8]
+
+                if not sourceItems[i].choice:
+                    sourceItems[i].choice = str(cnt+1)
+                    cnt+=1
+                if not isinstance(sourceItems[i].label, str):
+                    raise ValueError(f"Item at index {i} has not label")
+                menuItems.append( c_menu_item(
+                    sourceItems[i].label,
+                    sourceItems[i].choice,
+                    lambda f: onSelReturn(endMenu=True),
+                    data=sourceItems[i].data,
+                    processingText="",
+                ))
+            elif sourceItems[i] is None:
+                menuItems.append( None )
+            elif isinstance(sourceItems[i], c_menu_title_label):
+                menuItems.append( sourceItems[i] )
+            elif (
+                isinstance(sourceItems[i], c_menu_item)
+                and not sourceItems[i].choice and sourceItems[i].onSelect is None
+                and sourceItems[i].onAfterSelect is None
+            ):
+                menuItems.append(sourceItems[i])
+            else:
+                raise ValueError(f"Item at index {i} is not a selection or informational row")
+        return menuItems
+
+    menuItems = prepare_items(items)
         
     if itemsOnPage:
         class _PagedSelect(c_menu):
@@ -856,7 +867,7 @@ def select(
                     row for row in self.rows
                     if isinstance(row, c_menu_item)
                     and not isinstance(row, c_menu_title_label)
-                    and (self.pattern is None or self.pattern.search(row.label))
+                    and (self.pattern is None or self.pattern.search(text_remove_terminal_ASCII_ESC(row.label)))
                 ]
                 visible = self.rows if self.pattern is None else options
                 self.pages = max(1, (len(visible) + itemsOnPage - 1) // itemsOnPage)
@@ -875,6 +886,17 @@ def select(
                         f5=text_color("F5", en_color.BRIGHT_CYAN),
                     ),
                 ]
+
+            def onRefresh(self) -> None:
+                if refreshItems is None:
+                    return
+                # Prepare atomically; on error the existing rows/filter survive.
+                rows = tuple(prepare_items(refreshItems()))
+                for row in rows:
+                    if isinstance(row, c_menu_item) and row.enabled and row.choice:
+                        row.onSelect = self.accept
+                self.rows = rows
+                self._selectedItem = None
 
             def refresh_page(self, page):
                 self.page = max(0, min(page, self.pages - 1))
@@ -917,6 +939,11 @@ def select(
         selected = m.accepted if error is None else None
     else:
         m=c_menu(menuItems,minMessageWidth,True,False,title,subTitle)
+        if refreshItems is not None:
+            def refresh_plain() -> None:
+                m.menu = prepare_items(refreshItems())
+                m._selectedItem = None
+            m.onRefresh = refresh_plain
         m.run()
         selected = m.getLastSelItem()
     width = m.getCalcWidth()

@@ -606,11 +606,11 @@ class c_menu:
     lastReturn: onSelReturn = None
     """ Poslední návratová hodnota z funkce onSelect """
     
-    onEnterMenu: Callable[['c_menu'] , Union[onSelReturn,str,None] ] = None
+    onEnterMenu: Callable[[], Union[onSelReturn, str, bool, None]] = None
     """ Funkce, která se zavolá před zobrazením menu, a dokáže menu bez zobrazení ukončit, lze použít pro tzv precheck.  
     Tzn je voláno jen jednou při před prvním zobrazení.
     - v `self._runSelItem` jsou data položky menu `c_menu_item`, která byla vybrána a vstoupila do `run`
-    - v `self.mData` je reference na data c_menu_item z `_runSelItem`    
+    - v `self._mData` je reference na data c_menu_item z `_runSelItem`
     
     POZOR pokud vrátí neprázdný string tak se tím oznamuje aby bylo menu ukončeno s chybou, tzn vrátí se do předchozího
     kam předá tento text jako chybu
@@ -628,10 +628,10 @@ class c_menu:
         ret (None):  nebo cokoliv jiného nic neovlivní a pokračuje se dál
     """
         
-    onShowMenu: Callable[['c_menu'], None] = None
-    """ Funkce která se volá pokaždé před zobrazením menu, po zobrazení header-u,
-    lze např dynamicky generovat položky menu
-    nebo updatovat header podle stavu systému
+    onShowMenu: Callable[[], None] = None
+    """Sestavení záhlaví a položek před vykreslením při menuRecycle=True.
+    Volá se při vstupu, F5 a po akci/podmenu, ne při pouhém pohybu výběru.
+    Přepisuj metodou onShowMenu(self); navázaná metoda nemá další argumenty.
     
     Parameters:
         self (c_menu): instance třídy `c_menu`, doporučuje se funkce z vlastního menu
@@ -640,8 +640,9 @@ class c_menu:
         None
     """
     
-    onShownMenu: Callable[['c_menu'], None] = None
-    """ Funkce, která se zavolá pokaždé po zobrazení menu, před input-em
+    onShownMenu: Callable[[], None] = None
+    """Hook při menuRecycle po sestavení rámce, ještě před odesláním na stdout.
+    Nevolá se při pouhém překreslení šipkami. Viz úplný lifecycle v c_menu.md.
     
     Parameters:
         self (c_menu): instance třídy `c_menu`, doporučuje se funkce z vlastního menu
@@ -650,7 +651,7 @@ class c_menu:
         None
     """
     
-    onExitMenu: Callable[['c_menu'], Union[None,str,bool]] = None
+    onExitMenu: Callable[[], Union[None, str, bool]] = None
     """ Funkce, která se zavolá po ukončení menu, např volba Back, ne pro Exit  
     
     Parameters:
@@ -1492,6 +1493,9 @@ class c_menu:
 
     menuRecycle:bool=False
 
+    onRefresh: Callable[[], onSelReturn | None] | None = None
+    """Optional explicit F5 data refresh; ordinary repaint/navigation never calls it."""
+
     def run(self,item:c_menu_item=None) -> Union[None,str]:
         """ Spustí menu 
         pokud se spouští z parent menu tak 'item' obsahuje položku menu, která byla vybrána,
@@ -1502,7 +1506,7 @@ class c_menu:
         
         Po návratu z menu:
             - (bez chyby) lze poslední vybranou položku získat z metodou **getLastSelItem**
-            - šířku lze získat (pokud byla přesažena) metodou **getCalcMenuWidth**
+            - šířku lze získat metodou **getCalcWidth**
         
         Parameters:
             item (c_menu_item, optional): Položka menu, která byla vybrána. Defaults to None.
@@ -1595,6 +1599,14 @@ class c_menu:
                 continue # Nebyla detekována akce ESC nebo byl detekován zákaz (False) - čekej na další klávesu
             # F5 - refresh
             elif xc == '\x1b[15~':
+                if self.onRefresh is not None:
+                    try:
+                        refreshed = self.onRefresh()
+                        if isinstance(refreshed, onSelReturn):
+                            self.lastReturn = refreshed
+                    except Exception as error:
+                        self.lastReturn = onSelReturn(err=str(error))
+                        log.error('Exception during explicit refresh', exc_info=True)
                 self.menuRecycle=True
                 continue
             elif xc == '\x7f':

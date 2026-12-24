@@ -209,13 +209,14 @@ class git:
         return "main"
 
     def check(self, path: str, user: Optional[str] = None) -> bool:
-        """Vrátí True pokud existují nové commity k fetchnutí.
-        Pokud cesta neexistuje, není git repozitář nebo nemá remote, vrací False.
+        """Fetchnutím upstreamu ověří dostupné změny checkoutu.
+        Neexistující adresář nebo chybějící adresář .git vyvolá FileNotFoundError.
+        Neúspěšný fetch nebo porovnání vrací False a zapisuje důvod do logu.
         Arguments:
             path (str): cesta k git repozitáři
             user (str | None): uživatel systému pod kterým spustit příkaz, pokud None tak se veme aktuální uživatel
         Returns:
-            bool: True pokud jsou nové commity, jinak False
+            bool: True při nových commitech nebo submodulech vyžadujících update.
         """
         if not os.path.isdir(path):
             raise FileNotFoundError(f"Cesta {path} neexistuje nebo není adresář.")
@@ -276,14 +277,15 @@ class git:
             user: Optional[str] = None,
             onFinish:Optional[Callable[[str,str],None]]=None
         ) -> Optional[str]:
-        """Provede update (git pull), pokud jsou dostupné změny.
-           Vrací None pokud je vše v pořádku, jinak chybový text.
+        """Provede pull a pokusí se aktualizovat submoduly.
+        Vrací text chyby pullu nebo None při úspěšném pullu či při ukončení
+        bez zjištěné změny. Chyby aktualizace submodulů se logují zvlášť.
         Arguments:
             path (str): cesta k git repozitáři
             user (str | None): uživatel systému pod kterým spustit příkaz, pokud None tak se veme aktuální uživatel
             onFinish (Callable[[str,str],None] | None): funkce **(userName,currPath)->None**, volatelná funkce která se zavolá po úspěšnémdokončení update
         Returns:
-            str | None: None pokud je vše v pořádku, jinak chybový text
+            str | None: Chybový text pullu nebo None.
         """
         if not self.check(path, user):
             return None
