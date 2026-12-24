@@ -46,5 +46,6 @@ jobs:
           import re
           text = Path("__init__.py").read_text(encoding="utf-8")
           version = re.search(r'^__version__ = "([^"]+)"', text, re.MULTILINE).group(1)
-          assert version == "1.2.69"
+          assert tuple(map(int, version.split('.'))) >= (1, 2, 69)
+          assert f'v{version}' in Path('Readme.md').read_text(encoding='utf-8')
           PY
