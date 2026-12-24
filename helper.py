@@ -1,6 +1,10 @@
 # cspell:ignore levelname,HLPR,STPENA,STPDIS,geteuid
 from .lng.default import *
-import os, platform,sys,logging,subprocess,inspect,hashlib,pwd,tempfile,time
+import os, platform,sys,logging,subprocess,inspect,hashlib,tempfile,time
+if os.name != 'nt':
+    import pwd
+else:
+    pwd = None
 from importlib import util
 from typing import Union,Callable,Union,Tuple
 import configparser,re,psutil
@@ -89,7 +93,7 @@ def initLogging(
         except ImportError:
             pass
     
-    if not logDir.startswith('/'):
+    if not os.path.isabs(logDir):
         logDir=os.path.join(getMainScriptDir(),logDir)
     
     file_name=os.path.join(logDir,i_file_name) # defaultní cesta
@@ -100,7 +104,7 @@ def initLogging(
             os.makedirs(logDir, exist_ok=True)
             # nastavíme pro všechny
             os.chmod(logDir, 0o755)
-            print(f"Created log dir '{cfg.LOG_DIR}'.", file=sys.stderr)
+            print(f"Created log dir '{logDir}'.", file=sys.stderr)
         except Exception as e:
             print(f"Could not create log dir '{logDir}': {e}", file=sys.stderr)
             exit(1)
@@ -177,6 +181,9 @@ def userExists(userName: str, checkWhiteSpace: bool = True) -> Union[bool, None]
 
     if u=="" :
         return None
+
+    if pwd is None:
+        raise NotImplementedError('Unix account lookup is unavailable on Windows')
 
     try:
         pwd.getpwnam(u)
@@ -687,7 +694,10 @@ def sleep_ms(ms: int):
     """
     seconds = ms / 1000.0
     # select.select([], [], [], timeout) uspí po dobu "timeout" v sekundách
-    t_sel([], [], [], seconds)
+    if os.name == 'nt':
+        time.sleep(seconds)
+    else:
+        t_sel([], [], [], seconds)
 
 def getListeningPorts(processName:str="node node-red")->List[c_prcLstn]:
     """Vrátí seznam portu pro zadaný proces

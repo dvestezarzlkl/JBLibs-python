@@ -1,4 +1,6 @@
-__version__ = "1.2.75"
+__version__ = "1.3.0"
+
+# 1.3.0: native Windows terminal backend with unchanged Ubuntu menu contract
 
 # 1.2.75: optional PowerShell identity file in shared fresh-SSH commands
 

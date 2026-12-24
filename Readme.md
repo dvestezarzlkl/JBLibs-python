@@ -2,7 +2,15 @@
 
 Soubor pomocných knihoven pro python, changelog viz git změny
 
-v1.2.75
+v1.3.0
+
+`c_menu`, menu input and formatting also support native Windows consoles.
+Ubuntu remains the primary platform: its termios/PTY implementation is retained.
+Windows maps msvcrt keys to the same CSI/SS3 public sequences through
+`term_windows.py`; it does not emulate Unix account/system administration.
+Unix account helpers report unsupported use on Windows rather than inventing
+Windows account semantics. Server administration modules remain Linux-only.
+Required UI dependencies are `psutil` and `bcrypt`. Use Python 3.10 or newer.
 
 Kompletní [mapa modulů a jejich kontraktů](MODULES.md) je výchozí bod
 pro hledání existujícího API v JBLibs.

@@ -7,6 +7,10 @@ kontrakty jsou v [AGENTS.md](AGENTS.md) a v odkazovaných příručkách.
 
 ## Terminál, vstup, lokalizace a formátování
 
+`term_windows.py` je nativní Windows backend pro `term.py`: mapuje konzolové
+klávesy na stejné CSI/SS3 hodnoty jako Ubuntu a řídí pouze Windows konzoli.
+Unixová větev termios zůstává samostatná. Systémová správa serverů zůstává Linux-only.
+
 | Modul | Kdy jej použít a co garantuje |
 |---|---|
 | [c_menu.py](c_menu.py) | Základ terminálových aplikací a podmenu. `c_menu`, `c_menu_item`, `c_menu_block_items`, `c_menu_title_label` skládají obrazovku, navigaci a údaje položek. Potomci používají hooky jako `onEnterMenu` a `onShowMenu`. Callback vrací `onSelReturn` pro úspěch, chybu a chování po návratu. Hlášku před spuštěním práce nastav přes `processingText`. Viz [c_menu.md](c_menu.md). |
