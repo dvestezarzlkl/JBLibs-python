@@ -140,6 +140,63 @@ class InputProcessingTests(unittest.TestCase):
         )
 
 
+class RefreshTests(unittest.TestCase):
+    def test_existing_f5_lifecycle_and_explicit_hook_order(self):
+        for explicit in (False, True):
+            with self.subTest(explicit=explicit):
+                menu = c_menu_module.c_menu(menu=[], quitEnable=False)
+                events = []
+                menu.onShowMenu = lambda: events.append('show')
+                menu.onShownMenu = lambda: events.append('shown')
+                if explicit:
+                    menu.onRefresh = lambda: events.append('refresh')
+                with patch.object(c_menu_module, 'getKey', side_effect=['\x1b[B', '\x1b[15~', False]), patch.object(c_menu_module, 'sleep'), patch.object(c_menu_module, 'cls'), patch.object(menu, '_c_menu__print', return_value=40), patch.object(c_menu_module.sys, 'stdout'):
+                    menu.run()
+                self.assertEqual(events, ['show', 'shown'] + (['refresh'] if explicit else []) + ['show', 'shown'])
+
+    def test_explicit_f5_hook_is_not_called_for_navigation(self):
+        menu = c_menu_module.c_menu(menu=[], quitEnable=False)
+        menu.onRefresh = unittest.mock.Mock()
+        with patch.object(menu, 'run_refresh', return_value=True), patch.object(c_menu_module, 'getKey', side_effect=['\x1b[B', '\x1b[15~', False]), patch.object(c_menu_module, 'sleep'), patch.object(c_menu_module, 'cls'):
+            menu.run()
+        menu.onRefresh.assert_called_once_with()
+
+    def test_paged_refresh_retains_filter_and_uses_new_data(self):
+        provider = unittest.mock.Mock(return_value=[input_module.select_item('new label', 'a', 'new-data')])
+        def run(menu):
+            menu.onShowMenu()
+            provider.assert_not_called()
+            menu.pattern = input_module.re.compile('label')
+            menu.onRefresh()
+            menu.onShowMenu()
+            self.assertEqual(menu.pattern.pattern, 'label')
+            self.assertEqual(menu.menu[0].label.strip(), 'new label')
+            menu.accept(menu.menu[0])
+        with patch.object(c_menu_module.c_menu, 'run', run), patch.object(input_module, 'reset'), patch.object(input_module, 'print_processing_status'):
+            selected = input_module.select(None, [input_module.select_item('old label', 'a', 'old-data')], itemsOnPage=10, refreshItems=provider)
+        self.assertEqual(selected.item.data, 'new-data')
+        provider.assert_called_once_with()
+
+    def test_failed_provider_does_not_replace_rows(self):
+        def run(menu):
+            old = menu.rows
+            with self.assertRaises(ValueError):
+                menu.onRefresh()
+            self.assertEqual(menu.rows, old)
+        with patch.object(c_menu_module.c_menu, 'run', run), patch.object(input_module, 'reset'):
+            input_module.select(None, [input_module.select_item('old', 'a')], itemsOnPage=10, refreshItems=lambda: 'invalid')
+
+    def test_anchored_filter_matches_colored_labels(self):
+        def run(menu):
+            menu.pattern = input_module.re.compile('^target')
+            menu.onShowMenu()
+            self.assertEqual([row.data for row in menu.menu], ['target'])
+            menu.accept(menu.menu[0])
+        rows = [input_module.select_item(term_module.text_color('target row', term_module.en_color.GREEN), 'a', 'target'), input_module.select_item('other', 'b', 'other')]
+        with patch.object(c_menu_module.c_menu, 'run', run), patch.object(input_module, 'reset'), patch.object(input_module, 'print_processing_status'):
+            self.assertEqual(input_module.select(None, rows, itemsOnPage=10).item.data, 'target')
+
+
 class PagedSelectTests(unittest.TestCase):
     def make_items(self):
         return [

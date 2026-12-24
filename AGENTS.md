@@ -3,6 +3,9 @@
 Start with [the module map](MODULES.md) before adding or moving a capability.
 Check the owning API and an existing caller, fully annotate changed interfaces,
 and update the map when API ownership or a documented contract changes.
+For menu work read the complete [menu contract](c_menu.md) first: lifecycle
+hooks, item/result types, data mapping, common application base and headers.
+Keep its executable examples and lifecycle tests current when changing behavior.
 
 ## Shared terminal interaction contract
 

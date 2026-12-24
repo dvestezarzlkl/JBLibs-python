@@ -7,6 +7,13 @@ kontrakty jsou v [AGENTS.md](AGENTS.md) a v odkazovaných příručkách.
 
 ## Terminál, vstup, lokalizace a formátování
 
+Explicitní obnova dat patří do `c_menu.onRefresh()` (F5). Stránkovaný i běžný
+`input.select()` přijímá volitelný `refreshItems` provider. Tím spotřebitel obnoví
+svůj sdílený snapshot bez vlastní obsluhy kláves nebo dalšího refresh menu.
+Úplný [kontrakt menu](c_menu.md) pokrývá lifecycle/hooky, návratové hodnoty,
+všechny parametry položek, přenos `data` do `_mData`, společný derivát a záhlaví.
+Základní `c_menu` samo nestránkuje; pro seznamy použij `select(itemsOnPage=N)`.
+
 `term_windows.py` je nativní Windows backend pro `term.py`: mapuje konzolové
 klávesy na stejné CSI/SS3 hodnoty jako Ubuntu a řídí pouze Windows konzoli.
 Unixová větev termios zůstává samostatná. Systémová správa serverů zůstává Linux-only.

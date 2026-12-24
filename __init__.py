@@ -1,4 +1,6 @@
-__version__ = "1.3.0"
+__version__ = "1.3.1"
+
+# 1.3.1: optional explicit F5 data refresh hook and select item provider
 
 # 1.3.0: native Windows terminal backend with unchanged Ubuntu menu contract
 

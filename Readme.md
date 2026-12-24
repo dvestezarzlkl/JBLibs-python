@@ -2,7 +2,13 @@
 
 Soubor pomocných knihoven pro python, changelog viz git změny
 
-v1.3.0
+v1.3.1
+
+F5 data reload uses optional `c_menu.onRefresh()`; ordinary repaint/navigation
+does not invoke it. `input.select(..., refreshItems=provider)` can replace its
+items on F5 while retaining the current filter and clamping the current page.
+Without a provider F5 keeps its existing `menuRecycle` / `onShowMenu()` /
+`onShownMenu()` lifecycle, including any data reads owned by those hooks.
 
 `c_menu`, menu input and formatting also support native Windows consoles.
 Ubuntu remains the primary platform: its termios/PTY implementation is retained.
@@ -14,6 +20,10 @@ Required UI dependencies are `psutil` and `bcrypt`. Use Python 3.10 or newer.
 
 Kompletní [mapa modulů a jejich kontraktů](MODULES.md) je výchozí bod
 pro hledání existujícího API v JBLibs.
+
+Úplná [příručka menu](c_menu.md) obsahuje všechny hooky a jejich pořadí,
+návraty `False`/`None`/`onSelReturn`, předávání objektů do podmenu, společný
+aplikační derivát, záhlaví, barvy, položky i stránkovaný výběr s F3/F5.
 
 [Příručka terminálových tabulek](table.md) popisuje `render_table_rows()` pro
 položky menu a `render_table()` pro výpis. Obsahuje definici sloupců, barvy,
