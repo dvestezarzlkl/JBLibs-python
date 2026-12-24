@@ -5,7 +5,7 @@ from dataclasses import dataclass
 import bcrypt,os
 from .lng.default import * 
 from .helper import loadLng
-from .term import restoreAndClearDown,savePos,getKey,cls,reset,text_color,en_color,print_processing_status,text_remove_terminal_ASCII_ESC
+from .term import TerminalKey, restoreAndClearDown,savePos,getKey,cls,reset,text_color,en_color,print_processing_status,text_remove_terminal_ASCII_ESC
 loadLng()
 
 import re, getpass, importlib
@@ -21,7 +21,7 @@ from typing import TYPE_CHECKING
 if TYPE_CHECKING:
     from .c_menu import c_menu_block_items
     
-__VERSION__ = "3.5.1"
+__VERSION__ = "3.6.0"
     
 confirm_choices: list[tuple[str, str]] = [
     ['y', TXT_INPUT_YES],
@@ -679,34 +679,38 @@ class select_item:
     pokud nezadáme, tzn necháme "", tak se k položce vygeneruje číselné choice
     """
     
-    data: any = None
+    data: Any = None
     """Data která jsou spojená s položkou, ať už je to str, int, dict, list, tuple
     nebo jiný objekt
     
     """
     
-    def __init__(self, label:str, choice:str="", data:any=None):
+    still: bool = False
+    """Always show this action at its source position, outside paging and F3."""
+
+    def __init__(self, label: str, choice: str = "", data: Any = None, still: bool = False) -> None:
         self.label=label
         self.choice=choice
         self.data=data
+        self.still = still
 
 class selectReturn:
     """Výsledek funkce select"""
     
-    item: Union[select_item,None] = None
+    item: c_menu_item | None = None
     """Vybraná položka"""
     
     calcWidth: int = 0
     """Vypočítaná šířka menu - zprávy, pokud je přesaženo minWidth
     """
     
-    def __init__(self, item: Union[select_item,None], calcWidth:int):
+    def __init__(self, item: c_menu_item | None, calcWidth: int) -> None:
         self.item=item
         self.calcWidth=calcWidth
 
 def select(
     msg: Union[str|None],
-    items: list[select_item],
+    items: list[select_item | c_menu_item | None],
     minMessageWidth:int=0,
     title:Union[str,c_menu_block_items]=TXT_SELECT_TITLE,
     subTitle:Union[str,"c_menu_block_items"]="",
@@ -720,12 +724,12 @@ def select(
     Parameters:
         msg (str|None): zpráva která se zobrazí nad seznamem položek  
             pokud je None, tak se nezobrazí žádná zpráva
-        items (list[select_item]): seznam položek, striktně se očekává že každá položka bude:  
+        items: seznam položek. Při stránkování zůstávají položky se still=True
+            na každé stránce ve vstupním pořadí mimo filtr F3 a limit stránky.
             - class select_item
             - None - pro oddělovač
             - class c_menu_title_label - vytváří se centrovaný text bez výběru
             - c_menu_item bez choice a callbacku - informační řádek, nikdy se nevrací jako výběr
-        make_cls (bool): pokud je True, tak se před zobrazením smaže obrazovka
         minMessageWidth (int): minimální šířka zprávy
         title (Union[str,"c_menu_block_items"]): titulek menu, může být i c_menu_block_items pro víceřádkový titulek
         subTitle (Union[str,"c_menu_block_items"]): podtitulek menu, může být i c_menu_block_items pro víceřádkový podtitulek
@@ -733,13 +737,14 @@ def select(
             TXT_PROCESSING_CHOICE, prázdný string ji vypne. {value}/%v% = label.
         itemsOnPage (int): 0 zachovává původní nestránkovaný výběr. 1–100
             zapíná stránkování a filtr popisků (regexp, bez rozlišení velikosti).
-            PgUp/PgDn, Home/End, F3 filtruje, F5 překreslí nabídku.
+            PgUp/PgDn listují stránkami nebo rotují výběr na jediné stránce.
+            Home/End přejdou na krajní stránky, F3 filtruje, F5 obnoví nabídku.
             Čísla/choice a data položek zůstávají stabilní při filtrování.
         refreshItems (Callable|None): volitelný provider nových položek při F5.
             Zachová filtr a platnou stránku; běžná navigace provider nevolá.
 
     Returns:
-        Union[select_item,None]: vybraná položka nebo None pokud uživatel zrušil výběr
+        selectReturn: item obsahuje vybraný c_menu_item nebo None při zrušení.
         
     Raises:
         ValueError: pokud je některá položka v seznamu jiného typu než select_item
@@ -770,9 +775,6 @@ def select(
         raise ValueError("Parameter items must be list of select_item")
     if len(items) == 0:
         raise ValueError("Parameter items must contain at least one select_item")
-    # for i in range(len(items)):
-    #     if not items[i] is None and not isinstance(items[i], (select_item,c_menu_title_label)):
-    #         raise ValueError(f"Item at index {i} is not instance of select_item")
     
     if not isinstance(title, (str, c_menu_block_items)):
         raise ValueError("Parameter title must be str or list[c_menu_block_items]")
@@ -817,6 +819,7 @@ def select(
                     lambda f: onSelReturn(endMenu=True),
                     data=sourceItems[i].data,
                     processingText="",
+                    still=sourceItems[i].still,
                 ))
             elif sourceItems[i] is None:
                 menuItems.append( None )
@@ -838,54 +841,78 @@ def select(
         class _PagedSelect(c_menu):
             """Private c_menu adapter; select() remains the only public API."""
 
-            def __init__(self):
+            def __init__(self) -> None:
                 super().__init__([], minMessageWidth, True, False, title, subTitle)
                 self.page = 0
                 self.pages = 1
-                self.pattern = None
-                self.accepted = None
+                self.pattern: re.Pattern[str] | None = None
+                self.accepted: c_menu_item | None = None
                 self.rows = tuple(menuItems)
                 for row in self.rows:
                     if isinstance(row, c_menu_item) and row.enabled and row.choice:
                         row.onSelect = self.accept
                 for key, action in (
-                    ("\x1b[5~", self.previous_page),
-                    ("\x1b[6~", self.next_page),
-                    ("\x1b[H", self.first_page),
+                    (TerminalKey.PAGE_UP.value, self.previous_page),
+                    (TerminalKey.PAGE_DOWN.value, self.next_page),
+                    (TerminalKey.HOME.value, self.first_page),
                     ("\x1bOH", self.first_page),
                     ("\x1b[1~", self.first_page),
-                    ("\x1b[F", self.last_page),
+                    (TerminalKey.END.value, self.last_page),
                     ("\x1bOF", self.last_page),
                     ("\x1b[4~", self.last_page),
-                    ("\x1bOR", self.set_filter),
+                    (TerminalKey.F3.value, self.set_filter),
                     ("\x1b[13~", self.set_filter),
                 ):
                     self.keyBind(key, action)
 
-            def onShowMenu(self):
-                options = [
-                    row for row in self.rows
-                    if isinstance(row, c_menu_item)
-                    and not isinstance(row, c_menu_title_label)
-                    and (self.pattern is None or self.pattern.search(text_remove_terminal_ASCII_ESC(row.label)))
-                ]
-                visible = self.rows if self.pattern is None else options
-                self.pages = max(1, (len(visible) + itemsOnPage - 1) // itemsOnPage)
+            def onShowMenu(self) -> None:
+                # Positions preserve interleaved sections and equal-looking rows with different data.
+                fixed: list[int] = []
+                moving: list[int] = []
+                empty_at: int | None = None
+                for index, row in enumerate(self.rows):
+                    if row is not None and row.hidden:
+                        continue
+                    if row is not None and row.still:
+                        fixed.append(index)
+                        continue
+                    if empty_at is None:
+                        empty_at = len(fixed)
+                    if self.pattern is not None:
+                        if row is None or isinstance(row, c_menu_title_label):
+                            continue
+                        if not self.pattern.search(text_remove_terminal_ASCII_ESC(row.label).strip()):
+                            continue
+                    moving.append(index)
+                total = len(moving)
+                self.pages = max(1, (total + itemsOnPage - 1) // itemsOnPage)
                 self.page = min(self.page, self.pages - 1)
                 start = self.page * itemsOnPage
-                self.menu = list(visible[start:start + itemsOnPage])
-                if not visible:
-                    self.menu.append(c_menu_item(TXT_SELECT_NO_MATCHES))
-                self.afterMenu = [
-                    "-",
-                    (TXT_SELECT_COUNT, str(len(options))),
-                    (TXT_SELECT_PAGE, f"{self.page + 1} / {self.pages}"),
-                    (TXT_SELECT_FILTER, self.pattern.pattern if self.pattern else "-"),
-                    TXT_SELECT_NAVIGATION.format(
-                        f3=text_color("F3", en_color.BRIGHT_CYAN),
-                        f5=text_color("F5", en_color.BRIGHT_CYAN),
-                    ),
-                ]
+                end = min(start + itemsOnPage, total)
+                self.menu = [self.rows[i] for i in sorted(fixed + moving[start:end])]
+                if not total and (empty_at is not None or not fixed):
+                    self.menu.insert(empty_at or 0, c_menu_item(TXT_SELECT_NO_MATCHES))
+                self.afterMenu = self._footer(start, end, total)
+
+            def _footer(self, start: int, end: int, total: int) -> list[str]:
+                active_filter = ""
+                if self.pattern is not None:
+                    expression = text_remove_terminal_ASCII_ESC(self.pattern.pattern)
+                    if len(expression) > 32:
+                        expression = expression[:31] + "…"
+                    active_filter = " " + text_color(expression, en_color.BRIGHT_YELLOW)
+                keys = TXT_SELECT_NAVIGATION.format(
+                    f3=text_color("F3", en_color.BRIGHT_CYAN),
+                    f5=text_color("F5", en_color.BRIGHT_CYAN),
+                    active=active_filter,
+                )
+                if self.pages == 1:
+                    return ["-", f"{TXT_SELECT_COUNT} {total}    {keys}"]
+                page = text_color(f"{self.page + 1}/{self.pages}", en_color.BRIGHT_YELLOW, bold=True)
+                span = TXT_SELECT_RANGE.format(first=start + 1, last=end, total=total)
+                back = text_color("Home  PgUp", en_color.BRIGHT_CYAN if start else en_color.BRIGHT_BLACK)
+                forward = text_color("PgDn  End", en_color.BRIGHT_CYAN if end < total else en_color.BRIGHT_BLACK)
+                return ["-", f"{TXT_SELECT_PAGE} {page}    {span}    {back}  {forward}", keys]
 
             def onRefresh(self) -> None:
                 if refreshItems is None:
@@ -898,24 +925,30 @@ def select(
                 self.rows = rows
                 self._selectedItem = None
 
-            def refresh_page(self, page):
+            def refresh_page(self, page: int) -> None:
                 self.page = max(0, min(page, self.pages - 1))
                 self._selectedItem = None
                 self.menuRecycle = True
 
-            def previous_page(self, _item):
-                self.refresh_page(self.page - 1)
+            def previous_page(self, _item: c_menu_item | None) -> None:
+                if self.pages == 1:
+                    self.nextItem(False)
+                elif self.page > 0:
+                    self.refresh_page(self.page - 1)
 
-            def next_page(self, _item):
-                self.refresh_page(self.page + 1)
+            def next_page(self, _item: c_menu_item | None) -> None:
+                if self.pages == 1:
+                    self.nextItem(True)
+                elif self.page + 1 < self.pages:
+                    self.refresh_page(self.page + 1)
 
-            def first_page(self, _item):
+            def first_page(self, _item: c_menu_item | None) -> None:
                 self.refresh_page(0)
 
-            def last_page(self, _item):
+            def last_page(self, _item: c_menu_item | None) -> None:
                 self.refresh_page(self.pages - 1)
 
-            def set_filter(self, _item):
+            def set_filter(self, _item: c_menu_item | None) -> onSelReturn | None:
                 cls()
                 value = get_input(TXT_SELECT_FILTER_PROMPT, accept_empty=True, maxLen=200)
                 if value is None:
@@ -928,7 +961,7 @@ def select(
                 self.refresh_page(0)
                 return None
 
-            def accept(self, item):
+            def accept(self, item: c_menu_item) -> onSelReturn | None:
                 if not item.enabled or not item.choice:
                     return None
                 self.accepted = item

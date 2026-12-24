@@ -15,6 +15,16 @@ První řádek tabulky je záhlaví. Další odpovídají vstupním datům ve st
 pořadí. Obě varianty používají jeden renderer. Šířka se měří v terminálových
 sloupcích včetně oddělovačů. ANSI barvy šířku nemění.
 
+## Pořadí položek v menu
+
+1. Do `title` a `subTitle` dej název obrazovky a kontext, třeba hostitele.
+2. Sestav data pro celý seznam. Hlavičku i řádky získej jedním voláním
+   `render_table_rows()`, aby měly sloupce stejnou šířku i při listování.
+3. První řádek vlož do těla menu jako `c_menu_item(heading)` bez volby.
+   Hned za ním následují data. Zkratky zarovná samo menu.
+4. Pod řádky přidej případnou krátkou legendu, sekci voleb a akce.
+   Delší vysvětlivky otevři vlastní volbou. Ověř i seznam bez dat.
+
 ## Data a sloupce
 
 Řádek může být slovník nebo sekvence hodnot. U slovníku klíč sloupce vybírá
@@ -73,3 +83,61 @@ print(text)
 Menu používá datový objekt a zkratku ze vstupního záznamu. Z formátovaného
 popisku se identita objektu neurčuje. Položku bez volby vytvoř pomocí
 `c_menu_item(row)`, například pro systémový oddíl nebo informativní zařízení.
+
+## Stránkovaná tabulka
+
+Od JBLibs 1.3.2 nastav `still=True` na každé položce, kterou má
+[`select()`](c_menu.md#výběr-stránkování-filtr-a-checkboxy) ponechat na všech
+stránkách. Pořadí určuje seznam. F3 i velikost stránky se týkají jen
+pohyblivých řádků. Pro běžnou akci s callbackem použij přímo `c_menu`.
+Výběrový dialog vrací zvolenou položku, její akci vyhodnotí volající.
+
+```text
+           Alias          | Host
+      13 - Praha          | praha.example
+      14 - Brno           | brno.example
+           … další řádky …
+           ..........: Volby :..........
+       n - Přidat profil
+
+Stránka 2/3    13–24 z 35    Home  PgUp  PgDn  End
+F3 filtr    F5 obnovit
+```
+
+```python
+from libs.JBLibs.c_menu import c_menu_item, c_menu_title_label
+from libs.JBLibs.input import select, select_item
+from libs.JBLibs.table import TableField, render_table_rows
+from libs.JBLibs.term import en_color, text_color
+
+profiles = [{"alias": f"Profil {n}", "host": f"server-{n}.example"}
+            for n in range(1, 36)]
+
+
+def profile_items() -> list[select_item | c_menu_item]:
+    fields = {"alias": TableField("Alias", max_width=24),
+              "host": TableField("Host", max_width=32)}
+    heading, *rows = render_table_rows(profiles, fields).rows
+    items: list[select_item | c_menu_item] = [
+        c_menu_item(text_color(heading, en_color.BRIGHT_CYAN), still=True),
+    ]
+    for number, (row, profile) in enumerate(zip(rows, profiles, strict=True), 1):
+        items.append(select_item(row, str(number), data=profile))
+    items.append(c_menu_title_label("Volby", still=True))
+    items.append(select_item("Přidat profil", "n", still=True))
+    return items
+
+
+def choose_profile() -> dict[str, str] | str | None:
+    result = select(None, profile_items(), title="SSH profily",
+                    itemsOnPage=12, refreshItems=profile_items)
+    if result.item is None:
+        return None
+    if result.item.choice == "n":
+        return "add"
+    return result.item.data
+```
+
+Při F5 sestav celý seznam ze stejného aktuálního snímku. V aplikaci načti
+popisky z `lng`. Při ověření projdi první i poslední stránku, filtr s nulou
+výsledků, akci `n`, zrušení Esc a návrat původního objektu při shodě popisků.

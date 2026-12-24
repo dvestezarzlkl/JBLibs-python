@@ -11,6 +11,7 @@ Tato příručka navazuje na jejich kontrakty formulářů a výběrových dialo
 |---|---|
 | Vybrat jednu hodnotu | `input.select()` a `select_item(label, choice, data)`. Vrací `selectReturn` s `item` a `calcWidth`. Zrušení dává `item is None`. Čti `item.data`, pokud obsluha pracuje s objektem, a `item.choice`, pokud potřebuje klávesovou volbu. |
 | Dlouhý seznam | `select(..., itemsOnPage=N)` nabízí PgUp/PgDn, Home/End a filtr popisků F3. Původní volba a datová hodnota zůstávají spojené se stejnou položkou. Informační řádek bez volby se nemůže vrátit jako vybraná položka. |
+| Záhlaví tabulky, sekce a akce na každé stránce | Označ jejich položky `still=True`. Místo určuje pořadí v seznamu. [Příklad s F3 a F5](../table.md#stránkovaná-tabulka). |
 | Více zaškrtnutých možností | `select_check()` pracuje s unikátními řetězci v `select_item.data`. Potvrzení vrací `SelectCheckResult(selected, saved=True)`. Esc vrací `None`. Clear upraví výběr v otevřeném dialogu. Volitelná správa vrátí `saved=False`; volající může otevřít správu, bez uložení výběru. |
 | Potvrdit rozhodnutí | `confirm()` vrátí `True` po přijetí potvrzovací volby, jinak `False`. Podporuje sdílené `processingText`. |
 | Počkat po výpisu | `anyKey()` podle parametru čeká na klávesu nebo Enter. |

@@ -1,7 +1,7 @@
 # Terminálová menu JBLibs
 
 Referenční kontrakt pro [c_menu.py](c_menu.py) a související dialogy
-v [input.py](input.py), ověřený proti implementaci JBLibs 1.3.1.
+v [input.py](input.py), ověřený proti implementaci JBLibs 1.3.2.
 `onRefresh` a `refreshItems` jsou nové v 1.3.1; původní lifecycle F5 zůstává.
 Ubuntu je primární platforma, nativní Windows backend má stejný kontrakt menu.
 Nevytvářej druhou smyčku vstupu, stránkování ani ANSI renderer ve spotřebiteli.
@@ -38,8 +38,8 @@ Samotné základní `c_menu` **automaticky nestránkuje ani nefiltruje** libovol
 `self.menu`. Vestavěný stránkovaný adaptér používá `input.select(itemsOnPage=N)`:
 PgUp/PgDn, Home/End a F3. Pro dlouhé seznamy použij tento adaptér. Počet řádků
 stránky zvol podle dostupné výšky po odečtení záhlaví, patičky a stavových zpráv;
-`itemsOnPage` není automatický výpočet výšky terminálu. Dekorativní řádky se také
-počítají do stránky. Dlouhé záhlaví může přesáhnout obrazovku i se stránkováním.
+`itemsOnPage` udává počet pohyblivých řádků. Pro [záhlaví tabulky a akce](table.md#stránkovaná-tabulka)
+nastav `still=True`. Při volbě limitu počítej i s jejich výškou na obrazovce.
 
 ## Odvozená menu a společné záhlaví
 
@@ -303,7 +303,7 @@ ESC při dalším otevření nevrátil předchozí uložený návrh.
 c_menu_item(
     label="", choice="", onSelect=None, onAfterSelect=None, data=None,
     enabled=True, hidden=False, atRight="", isTitle=False,
-    labelJustify="l", minW=0, clearScreenOnSelect=True, processingText=None,
+    labelJustify="l", minW=0, clearScreenOnSelect=True, processingText=None, still=False,
 )
 ```
 
@@ -316,6 +316,7 @@ c_menu_item(
 | `data` | Libovolná referencovaná vstupní hodnota; automatický přenos do `_mData` podmenu. |
 | `enabled` | `False`: zůstane vidět, ale nelze vybrat a nevykreslí se zkratka. Stav aplikace uváděj explicitně v labelu/atRight; disabled samo neznamená OFF. |
 | `hidden` | `True`: skryje a vyřadí z výběru. |
+| `still` | Od 1.3.2 boolean. Ve stránkovaném `select()` zachová řádek na každé stránce na původním místě. Viditelnost a oprávnění k výběru řídí dál `hidden`, `enabled` a `choice`. Výchozí hodnota je `False`. |
 | `atRight` | Krátká hodnota/stav/počet zarovnaný vpravo. Dlouhý text roztáhne celé menu, automaticky se nezkracuje. |
 | `isTitle` | Property zapne titulkovou dekoraci a vyprázdní choice. Pro sekci přednostně `c_menu_title_label`. |
 | `labelJustify` | Konstruktorový název pro property **`justifyLabel`**. `l`/`r`/`c`: vlevo/vpravo/střed uvnitř šířky labelu; neplatná hodnota se chová jako `l`. |
@@ -324,7 +325,7 @@ c_menu_item(
 | `processingText` | `None` dědí `c_menu.processingText`, `""` vypne odezvu, jiný text přepíše. `{value}` a `%v%` jsou label vybrané položky bez barev. Zpráva se vypíše/flushne před callable prací. Přímá podmenu ji nevypisují. |
 | `isTitleInverse` | Property bez konstruktorového parametru, výchozí `False`. Inverze titulkové položky při `isTitle=True`. |
 
-`None` v `menu` je prázdný řádek. `c_menu_title_label(label)` je centrovaný
+`None` v `menu` je prázdný řádek. `c_menu_title_label(label, still=False)` je centrovaný
 nadpis sekce s minimální šířkou 50; renderer vloží prázdný řádek před i za něj.
 `c_menu_item("-")` a další jednoznakové oddělovače `* - . _ + = ~` využívají
 společný renderer. Neopírej identitu položky o `==`: porovnání položek používá
@@ -473,7 +474,7 @@ def choose_profile():
 ```python
 select(msg, items, minMessageWidth=0, title=TXT_SELECT_TITLE, subTitle="",
        processingText=None, itemsOnPage=0, refreshItems=None)  # -> selectReturn
-select_item(label, choice="", data=None)
+select_item(label, choice="", data=None, still=False)
 ```
 
 `items` je neprázdný list `select_item`, `None`, `c_menu_title_label` nebo
@@ -490,12 +491,19 @@ ESC vrátí objekt `selectReturn(item=None, calcWidth=...)`, nevypíše vybranou
 | `0` (výchozí) | Původní běžný výběr bez stránkování/filtru. |
 | celé číslo `1`–`100` | Vestavěné stránkování; PgUp/PgDn předchozí/další, Home/End první/poslední, F3 filtr. `bool` není platná velikost. |
 
-F3 používá regexp bez rozlišení velikosti a vyhledává v popiscích **bez ANSI
-barev**. Neplatný regexp ponechá předchozí filtr; zrušení vstupu jej nezmění,
-prázdný vstup filtr smaže. Zkratky i `.data` zůstávají stabilní napříč stránkami
-a filtrem. Při filtru zůstávají i odpovídající informační řádky; nadpisy sekcí
-a spacery se do filtrovaného výsledku nezahrnují. Počet v patičce zahrnuje
-informační řádky, nikoli pouze vybratelné záznamy.
+F3 používá regexp bez rozlišení velikosti a vyhledává v popiscích po odstranění
+barev a krajních mezer. Neplatný výraz i zrušení vstupu ponechají předchozí
+filtr. Prázdný vstup filtr smaže. Zkratky i `.data` zůstávají stabilní.
+Filtr zahrne i odpovídající informační řádky. Běžné oddělovače a nadpisy
+sekcí se zobrazují pouze bez filtru.
+
+`still=True` na `select_item`, `c_menu_item` a `c_menu_title_label` ponechá
+položku v původním pořadí mimo filtr, počet i limit stránky. Platí také
+při nulové shodě. Pro stálou mezeru použij `c_menu_item("", still=True)`.
+Při více stránkách ukazuje patička číslo stránky a rozsah ve filtrovaném
+seznamu. Šedá označuje nedostupný směr. PgUp/PgDn na krajích zůstanou
+na aktuální položce. Při jediné stránce patička skryje stránkové klávesy
+a PgUp/PgDn cyklicky posouvají výběr jako šipky. F3 a F5 jsou stále dostupné.
 
 **Od 1.3.1** lze přidat `refreshItems=provider`, callable bez argumentů, který
 při F5 vrátí nový list stejných typů položek. Obnov v něm sdílený snímek a

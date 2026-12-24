@@ -1,4 +1,6 @@
-__version__ = "1.3.1"
+__version__ = "1.3.2"
+
+# 1.3.2: stable table headers/actions, page ranges and single-page selection in select()
 
 # 1.3.1: optional explicit F5 data refresh hook and select item provider
 

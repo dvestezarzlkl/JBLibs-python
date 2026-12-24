@@ -109,6 +109,9 @@ class onSelReturn:
 class c_menu_item:
     """ Třída reprezentující jednu položku menu """
 
+    still: bool = False
+    """Keep this row in its original position on every page, outside the data filter."""
+
     choice: str
     """ Klávesová zkratka pro tuto položku menu, například "s" """
 
@@ -277,7 +280,11 @@ class c_menu_item:
         minW:int=0,
         clearScreenOnSelect:bool=True,
         processingText:str|None=None,
-    ):
+        still: bool = False,
+    ) -> None:
+        if not isinstance(still, bool):
+            raise TypeError("still must be a bool")
+        self.still = still
         self._isTitle=False
         self._label=""
         self._minW=0        
@@ -347,12 +354,13 @@ class c_menu_title_label(c_menu_item):
     """
     Nadpis pro menu sekci, pokud je použito tak je před a za vložena mezera
     """
-    def __init__(self, label:str):
+    def __init__(self, label: str, still: bool = False) -> None:
         super().__init__(
             label,
             isTitle=True,
             labelJustify='c',
-            minW=50
+            minW=50,
+            still=still,
         )
 
 class c_menu_block_items:

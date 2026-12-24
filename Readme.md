@@ -2,7 +2,12 @@
 
 Soubor pomocných knihoven pro python, changelog viz git změny
 
-v1.3.1
+v1.3.2
+
+For [tables in menus](table.md#stránkovaná-tabulka), put the column heading in
+the list immediately before the data and the actions below it. With
+`select(itemsOnPage=N)`, set `still=True` on these fixed items. The footer
+shows the page and visible range when the results span multiple pages.
 
 F5 data reload uses optional `c_menu.onRefresh()`; ordinary repaint/navigation
 does not invoke it. `input.select(..., refreshItems=provider)` can replace its
@@ -92,7 +97,13 @@ PY
 
 ## Paged selection
 
-`input.select(..., itemsOnPage=25)` opts into paginated choices with PgUp/PgDn, Home/End and F3 case-insensitive regular-expression filtering of labels. F5 redraws the current menu without changing the filter or page. The selector does not reserve `f` as a second filter shortcut. Empty filter clears it; invalid regex and cancel leave the prior filter intact. The original choices and data remain unchanged across pages. `itemsOnPage=0` is the backward-compatible default. Menu key bindings are instance-local. The filter checks display labels only, not the associated data payload. Section labels and separators are preserved in unfiltered pages; filtered pages contain matching selectable rows only. Navigation and invalid filter input never emit accepted-choice feedback. No extra terminal framework or input API is required.
+`input.select(..., itemsOnPage=25)` opts into paging. PgUp/PgDn stop at the
+first and last pages. For a single page they cycle through selectable items.
+Home/End jump to the first/last page. F3 searches the uncolored, trimmed
+labels of ordinary rows using a case-insensitive regular expression. An empty
+filter clears it. Cancel and invalid patterns preserve the current filter.
+F5 refreshes the list. The original shortcuts and data stay with their rows.
+The default `itemsOnPage=0` shows the full list.
 
 ## Systemd recovery
 

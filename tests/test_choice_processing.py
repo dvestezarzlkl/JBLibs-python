@@ -198,6 +198,97 @@ class RefreshTests(unittest.TestCase):
 
 
 class PagedSelectTests(unittest.TestCase):
+    def test_still_preserves_order_filter_refresh_and_empty_actions(self) -> None:
+        original, refreshed = object(), object()
+        add = object()
+
+        def choices(value: object) -> list:
+            return [
+                c_menu_module.c_menu_item("Header", still=True),
+                input_module.select_item("Alpha", "1", object()),
+                c_menu_module.c_menu_item("Middle", still=True),
+                input_module.select_item(term_module.text_color("Beta", term_module.en_color.GREEN), "2", value),
+                c_menu_module.c_menu_title_label("Actions", still=True),
+                input_module.select_item("Add", "n", add, still=True),
+            ]
+
+        def run(menu) -> None:
+            menu.onShowMenu()
+            self.assertEqual(menu.pages, 2)
+            self.assertEqual([row.choice for row in menu.menu], ["", "1", "", "", "n"])
+            self.assertIs(menu.menu[0], menu.rows[0])
+            self.assertIs(menu.menu[2], menu.rows[2])
+            menu.next_page(None)
+            menu.onShowMenu()
+            self.assertEqual([row.choice for row in menu.menu], ["", "", "2", "", "n"])
+            self.assertIs(menu.menu[2].data, original)
+            self.assertIsNone(menu.searchItem("1")[0])
+            menu.set_filter(None)
+            menu.onShowMenu()
+            self.assertEqual(menu.pages, 1)
+            self.assertIs(menu.menu[2].data, original)
+            menu.onRefresh()
+            menu.onShowMenu()
+            self.assertIs(menu.menu[2].data, refreshed)
+            menu.set_filter(None)
+            menu.onShowMenu()
+            self.assertEqual(menu.menu[1].label.strip(), input_module.TXT_SELECT_NO_MATCHES)
+            self.assertIsNone(menu.searchItem("2")[0])
+            self.assertIsNone(menu.menu[1].onSelect)
+            self.assertTrue(menu.menu[-1].still)
+            self.assertIs(menu.menu[-1].data, add)
+            menu.accept(menu.menu[-1])
+
+        with (
+            patch.object(c_menu_module.c_menu, "run", run),
+            patch.object(input_module, "get_input", side_effect=["^beta$", "Header|Actions|Add"]),
+            patch.object(input_module, "cls"), patch.object(input_module, "reset"),
+            patch.object(input_module, "print_processing_status"),
+        ):
+            result = input_module.select(None, choices(original), itemsOnPage=1,
+                                         refreshItems=lambda: choices(refreshed))
+        self.assertIs(result.item.data, add)
+
+    def test_page_span_boundary_colors_and_single_page_rotation(self) -> None:
+        def run(menu) -> None:
+            menu.onShowMenu()
+            self.assertEqual(menu.pages, 3)
+            self.assertIn("1/3", menu.afterMenu[1])
+            self.assertIn("1–12", menu.afterMenu[1])
+            gray = term_module.en_color.BRIGHT_BLACK
+            self.assertIn(term_module.text_color("Home  PgUp", gray), menu.afterMenu[1])
+            menu.next_page(None)
+            menu.onShowMenu()
+            self.assertIn("13–24", menu.afterMenu[1])
+            self.assertNotIn(gray.value, menu.afterMenu[1])
+            menu.last_page(None)
+            menu.onShowMenu()
+            self.assertIn("3/3", menu.afterMenu[1])
+            self.assertIn("25–35", menu.afterMenu[1])
+            self.assertIn(term_module.text_color("PgDn  End", gray), menu.afterMenu[1])
+            menu._selectedItem = menu.menu[-1]
+            menu.next_page(None)
+            self.assertEqual(menu.getLastSelItem().choice, "35")
+            menu.set_filter(None)
+            menu.onShowMenu()
+            self.assertEqual(menu.pages, 1)
+            self.assertNotIn("PgDn", str(menu.afterMenu))
+            self.assertIn("F3", str(menu.afterMenu))
+            menu.nextItem()
+            self.assertEqual(menu.getLastSelItem().choice, "34")
+            menu.previous_page(None)
+            self.assertEqual(menu.getLastSelItem().choice, "35")
+            menu.next_page(None)
+            self.assertEqual(menu.getLastSelItem().choice, "34")
+
+        with (
+            patch.object(c_menu_module.c_menu, "run", run),
+            patch.object(input_module, "get_input", return_value="group-3[34]"),
+            patch.object(input_module, "cls"), patch.object(input_module, "reset"),
+        ):
+            result = input_module.select(None, self.make_items()[:35], itemsOnPage=12)
+        self.assertIsNone(result.item)
+
     def make_items(self):
         return [
             input_module.select_item(f"group-{i:02}", data=("group", i))

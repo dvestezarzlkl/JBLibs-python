@@ -20,14 +20,14 @@ menu_module = importlib.import_module(f'{PACKAGE}.c_menu')
 
 
 class DocumentationTests(unittest.TestCase):
-    def example(self, marker: str) -> types.ModuleType:
-        blocks = re.findall(r'```python\n(.*?)```', (ROOT / 'c_menu.md').read_text(encoding='utf-8'), re.S)
+    def example(self, marker: str, filename: str = 'c_menu.md') -> types.ModuleType:
+        blocks = re.findall(r'```python\n(.*?)```', (ROOT / filename).read_text(encoding='utf-8'), re.S)
         code = next(block for block in blocks if marker in block)
         name = f'{PACKAGE}.example_{len(sys.modules)}'
         module = types.ModuleType(name)
         sys.modules[name] = module
         self.addCleanup(sys.modules.pop, name)
-        exec(compile(code.replace('libs.JBLibs', PACKAGE), 'c_menu.md', 'exec'), module.__dict__)
+        exec(compile(code.replace('libs.JBLibs', PACKAGE), filename, 'exec'), module.__dict__)
         return module
 
     def run_menu(self, menu: menu_module.c_menu, keys: list[object]) -> str | None:
@@ -40,6 +40,26 @@ class DocumentationTests(unittest.TestCase):
         for index, code in enumerate(blocks):
             with self.subTest(block=index):
                 compile(code, 'c_menu.md', 'exec')
+
+    def test_paged_table_example_returns_source_or_action(self) -> None:
+        example = self.example("def profile_items", "table.md")
+        for keys, expected in (
+            (["\x1b[6~", "\r"], example.profiles[12]),
+            (["\x1b[F", "\x1b[15~", "n", "\r"], "add"),
+            ([False], None),
+        ):
+            with (
+                self.subTest(keys=keys),
+                patch.object(importlib.import_module(f"{PACKAGE}.input"), "reset"),
+                patch.object(menu_module, "getKey", side_effect=keys),
+                patch.object(menu_module, "sleep"),
+                patch.object(menu_module.sys, "stdout", io.StringIO()),
+            ):
+                result = example.choose_profile()
+                if isinstance(expected, dict):
+                    self.assertIs(result, expected)
+                else:
+                    self.assertEqual(result, expected)
 
     def test_application_base_header_and_action_example(self) -> None:
         example = self.example('class AppMenu')

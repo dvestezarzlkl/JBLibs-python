@@ -14,7 +14,8 @@ Explicitní obnova dat patří do `c_menu.onRefresh()` (F5). Stránkovaný i bě
 svůj sdílený snapshot bez vlastní obsluhy kláves nebo dalšího refresh menu.
 Úplný [kontrakt menu](c_menu.md) pokrývá lifecycle/hooky, návratové hodnoty,
 všechny parametry položek, přenos `data` do `_mData`, společný derivát a záhlaví.
-Základní `c_menu` samo nestránkuje; pro seznamy použij `select(itemsOnPage=N)`.
+Pro dlouhé seznamy použij `select(itemsOnPage=N)`. [Stránkovaná tabulka](table.md#stránkovaná-tabulka)
+ukazuje, jak na každé stránce ponechat záhlaví, sekci a akce pomocí `still=True`.
 
 `term_windows.py` je nativní Windows backend pro `term.py`: mapuje konzolové
 klávesy na stejné CSI/SS3 hodnoty jako Ubuntu a řídí pouze Windows konzoli.
