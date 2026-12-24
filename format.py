@@ -318,10 +318,8 @@ class cliSize:
         
     @staticmethod
     def strToInt(sizeStr:str)-> int:
-        """Převod velikosti z CLI formátu (např. '512M', '1G') na velikost v MiB.
-        Akceptuje i:
-            - float hodnoty např. 1.5K, 1.5M, 1.5G, 1.5T, 1.5P
-            - "MiB", "GiB", "TiB", "PiB" kde 'i' je ignorováno, protože se vždy pracuje s base 1024
+        """Převede celé číslo s volitelnou jednotkou z CLI formátu na bajty.
+        Přijímá například 512M, 1G, 1GB a 1GiB. Násobky používají základ 1024.
         Args:
             sizeStr (str): Velikost jako string (např. '512M', '1G', atd.).
         Returns:
@@ -365,7 +363,7 @@ class cliSize:
     
     @property
     def value(self)-> int:
-        """Vrátí velikost v bytech"""
+        """Vrátí celé MiB při isInMiB, jinak bajty."""
         if self.__inMb:
             return self.__size_bytes // (1024 * 1024)
         else:

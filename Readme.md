@@ -18,8 +18,9 @@ Unix account helpers report unsupported use on Windows rather than inventing
 Windows account semantics. Server administration modules remain Linux-only.
 Required UI dependencies are `psutil` and `bcrypt`. Use Python 3.10 or newer.
 
-Kompletní [mapa modulů a jejich kontraktů](MODULES.md) je výchozí bod
-pro hledání existujícího API v JBLibs.
+[Rozhodovací mapa knihovny](docs/README.md) pomůže vybrat společné rozhraní
+podle úlohy a platformy. [Mapa modulů a jejich kontraktů](MODULES.md)
+slouží k dohledání dokumentace a zdroje podle názvu modulu.
 
 Úplná [příručka menu](c_menu.md) obsahuje všechny hooky a jejich pořadí,
 návraty `False`/`None`/`onSelReturn`, předávání objektů do podmenu, společný

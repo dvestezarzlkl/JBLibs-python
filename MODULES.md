@@ -4,6 +4,8 @@ Mapa pokrývá produkční Python moduly JBLibs. U každého uvádí vstupní AP
 odpovědnost a hranici, kterou má při použití dodržet volající. Přesné
 signatury, návratové typy a výjimky jsou ve zdroji. Podrobnější provozní
 kontrakty jsou v [AGENTS.md](AGENTS.md) a v odkazovaných příručkách.
+[Rozhodovací mapa a úplný rozcestník příruček](docs/README.md)
+pomůžou vybrat API podle potřeby a cílové platformy.
 
 ## Terminál, vstup, lokalizace a formátování
 
@@ -96,6 +98,14 @@ Viz [Desired-State kontrakt a příklady](desired_state.md). Pro vývoj a CI jso
 v repozitáři také [tests/](tests/) a
 [`.github/scripts/apply_repo_changes.py`](.github/scripts/apply_repo_changes.py).
 Tyto cesty mají podpůrnou roli a aplikace z nich nic neimportují.
+
+## Referenční příručky
+
+- [Vstup, formátování a překlady](docs/input-format.md)
+- [Soubory, disky, swap a zálohy](docs/storage.md)
+- [Host, systemd, UART a Git](docs/host-integrations.md)
+- [Unix účty, SSH a Samba](docs/accounts-ssh.md)
+- [SFTP a SambaVault](docs/sftp.md)
 
 ## Pravidla pro Python a změny kontraktů
 

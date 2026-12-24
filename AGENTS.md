@@ -30,6 +30,14 @@ Keep its executable examples and lifecycle tests current when changing behavior.
 - Terminal key input must frame exactly one CSI/SS3 sequence at its final byte; never read until idle after a complete key. Only a genuinely standalone ESC within the bounded ambiguity window may invoke Back. Ignore unsupported/incomplete escape tokens after registered-key dispatch without clearing selection or treating them as choices. Keep rapid-repeat and fragmented PTY regression tests.
 - Keep the API backward compatible: add new optional parameters only at the end of existing signatures unless a breaking change is explicitly intended. Preserve imported public compatibility names such as term.sleep_ms, even if the defining module no longer calls them; check real consumers before removing re-exports.
 
+## Reference documentation
+
+Use the [decision map](docs/README.md) to choose the owning API and confirm
+platform support. Update the owning reference in the same logical change as
+any public signature, return/cancellation contract, side effect, or platform
+support change. Check its examples against the implementation and update
+the map links when the documented route or owner changes.
+
 ## Versioning and verification
 
 - Read-only SSH/admin command output is parsed in a fixed C locale. Effective sudo is tri-state: a successful policy query is conservatively privileged, only an explicit denial of the selected account proves no sudo, and all other failures remain unknown. Never infer absence of sudo solely from group membership or sudo exit status. Explicit denial must be evaluated before exit status 0: sudo 1.9.15p5 list mode has been observed returning 0 with a denial. Test real ordinary/direct-sudo users plus localized environment and policy-query failures.
