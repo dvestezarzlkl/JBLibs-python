@@ -228,6 +228,7 @@ class TerminalKeyFramingTests(unittest.TestCase):
         self.assertEqual(self.read_keys(["Q"], 1, q_isExit=True), [False])
         self.assertEqual(self.read_keys(["\x1b", False], 1, ESC_isExit=True), [False])
 
+    @unittest.skipIf(sys.platform == 'win32', 'Unix PTY regression; runs on Ubuntu')
     def test_real_pty_queued_and_fragmented_input(self):
         import os
         import termios

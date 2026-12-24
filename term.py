@@ -1,7 +1,12 @@
 import enum
 import os
 import sys
-import termios
+if os.name == 'nt':
+    from .term_windows import WindowsConsole
+    _windows_console = WindowsConsole()
+else:
+    import termios
+    _windows_console = None
 import time
 from typing import Union
 from .helper import sleep_ms  # Public compatibility re-export.
@@ -91,6 +96,9 @@ def set_nonBlocking_terminal_input(override:bool=False, exception:bool=False)->N
         exception (bool, optional): (False) pokud True, vyvolá výjimku pokud je terminál již inicializován
     """
     global _old_settings
+    if _windows_console is not None:
+        _windows_console.enable_output()
+        return
     if not override:
         if _old_settings:
             if exception:
@@ -110,6 +118,8 @@ def reset_and_restore_terminal()->None:
         None
     """
     global _old_settings
+    if _windows_console is not None:
+        return  # getwch does not change the input console mode.
     try:
         if _old_settings:
             termios.tcsetattr(sys.stdin, termios.TCSADRAIN, _old_settings)
@@ -130,6 +140,8 @@ def getK(timeout: float = None) -> Union[str, None]:
             - False: pokud timeout
             - None: pokud chyba
     """
+    if _windows_console is not None:
+        return _windows_console.read(timeout)
     # Read a byte already queued by the TTY immediately. Only sleep when
     # there is no data, and measure the timeout using a monotonic clock.
     deadline = time.monotonic() + timeout if timeout else None
@@ -261,6 +273,8 @@ def reset()->None:
     Returns:
         None
     """
+    if _windows_console is not None:
+        return
     try:
         fd = sys.stdin.fileno()
         if fd is not None:
@@ -303,6 +317,8 @@ def cls(_flush:bool=True)->None:
     Returns:
         None
     """
+    if _windows_console is not None:
+        _windows_console.enable_output()
     print("\033[2J\033[H", end="",flush=_flush)
     # \033[2J - Vymaže obrazovku
     # \033[H - Posune kurzor na začátek obrazovky
