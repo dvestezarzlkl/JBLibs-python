@@ -1,4 +1,14 @@
 # Helper
+
+## Konfigurace a neuložené změny
+
+`config_values(config_module) -> dict[str, str]` od 1.3.4 vrací stejné hodnoty,
+jaké zapisuje `save_config()`. Pro porovnání účinného stavu si aplikace uchová
+snímek po úspěšném load/save. Selhané uložení nesmí snímek posunout.
+`VERSION`, `MAIN_TITLE`, privátní a runtime jména se filtrují stejně jako při
+zápisu. Slovník může obsahovat credentials a zůstává pouze v paměti. Nikdy ho
+nevypisuj do logů, diagnostiky nebo exportu.
+
 <!-- cspell:ignore nakešuje -->
 ## Jazyk
 

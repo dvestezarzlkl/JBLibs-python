@@ -1,7 +1,7 @@
 # Terminálová menu JBLibs
 
 Referenční kontrakt pro [c_menu.py](c_menu.py) a související dialogy
-v [input.py](input.py), ověřený proti implementaci JBLibs 1.3.3.
+v [input.py](input.py), ověřený proti implementaci JBLibs 1.3.4.
 `onRefresh` a `refreshItems` jsou nové v 1.3.1; původní lifecycle F5 zůstává.
 Ubuntu je primární platforma, nativní Windows backend má stejný kontrakt menu.
 Nevytvářej druhou smyčku vstupu, stránkování ani ANSI renderer ve spotřebiteli.
@@ -435,7 +435,7 @@ začnou nové čekání. Politika se nevolá během callbacku ani vstupního dia
 
 Přesné `True` požádá o ukončení celé této relace menu. Framework žádost povolí
 jen při `state.safe_to_close`. **Všechna** menu v řetězci musí mít
-`idleExitSafe is True` a žádný `onExitMenu`. Výchozí `idleExitSafe=False`
+`idleExitSafe is True`. Výchozí `idleExitSafe=False`
 chrání neznámý stav a rozpracované editory. Vlastnost lze vypočítávat z draftu.
 
 ```python
@@ -454,7 +454,12 @@ root.idleExitCheck = lambda state: state.idle_seconds >= 900
 Označ jen menu, jehož celý stav smí zaniknout. Pokud volající očekává výsledek
 nebo dokončuje změnu po návratu z dítěte, nech daný řetězec chráněný.
 Selektory, checkboxy a běžné vstupy se automaticky nepřihlašují k idle exit.
-Exit hook se nevolá, protože může vyžadovat potvrzení nebo provést uložení.
+Od 1.3.4 se při idle odchodu volá normální `onExitMenu` od dítěte ke kořeni.
+Bezpečný stav musí znamenat, že tento hook nepotřebuje potvrzení ani ukládání
+návrhu. `False`, chybový string nebo výjimka ukončování zastaví v daném menu.
+To pokračuje se zachovaným stavem bez opakovaného `onEnterMenu`.
+Dříve opuštěná čistá podmenu už jsou zavřená. Změněný draft musí předem
+vracet `idleExitSafe=False`, aby se automatický pokus vůbec nedostal k dialogu.
 Úklid zdrojů vlastní `finally`, které se při ukončení normálně provede.
 Soukromý řídicí návrat rozvine stack až ke kořenovému `run()`, takže se
 nespustí kód ukládající návrh po návratu z podmenu ani `onAfterSelect`.

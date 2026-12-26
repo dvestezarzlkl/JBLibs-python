@@ -11,6 +11,7 @@ import configparser,re,psutil
 from select import select as t_sel
 from typing import List
 from dataclasses import dataclass
+from types import ModuleType
 from pathlib import Path
 
 __LoggerInit:bool=False
@@ -590,6 +591,36 @@ def load_config(
             return
         vars = {key: parse_ini_value(config['globals'][key].strip('"')) for key in config['globals']}
         __updateGlob(caller_module,vars)
+
+
+def config_values(config_module: ModuleType) -> dict[str, str]:
+    """Return config.ini values using the same filtering as save_config.
+
+    This in-memory comparison snapshot can contain credentials. Never log,
+    export or include it in diagnostics.
+    """
+    module_dict = getattr(config_module, "__dict__", {})
+    exclude = {"VERSION", "MAIN_TITLE"}
+    globals_data = {}
+    for key, value in module_dict.items():
+        if not isinstance(key, str) or not key:
+            continue
+        if key.startswith("__") or key in exclude:
+            continue
+        if not key[0].isupper():
+            continue
+        if callable(value):
+            continue
+        if isinstance(value, (int, float)) and not isinstance(value, bool):
+            globals_data[key] = str(value)
+        elif isinstance(value, bool):
+            globals_data[key] = "true" if value else "false"
+        elif value is None:
+            globals_data[key] = "null"
+        else:
+            globals_data[key] = f'"{value}"'
+
+    return globals_data
 
 
 def save_config(

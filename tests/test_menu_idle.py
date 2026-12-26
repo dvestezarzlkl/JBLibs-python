@@ -31,6 +31,39 @@ class MenuIdleTests(unittest.TestCase):
     def view(self):
         return menu.c_menu(menu=[], quitEnable=False)
 
+    def test_long_action_is_not_polled_and_gets_a_fresh_idle_interval(self) -> None:
+        root = self.view()
+        root.idleExitSafe = True
+        now = [0.0]
+        observed = []
+
+        def action(item):
+            self.assertEqual(observed, [])
+            now[0] += 10000
+            return menu.onSelReturn()
+
+        item = menu.c_menu_item("Work", "w", action)
+        root.menu = [item]
+        root.onEnterMenu = lambda: setattr(root, "_selectedItem", item)
+
+        def policy(state):
+            observed.append(state.idle_seconds)
+            return state.idle_seconds >= 10
+
+        steps = iter((0, 1, 10))
+
+        def key(**kwargs):
+            advance = next(steps)
+            if advance == 0:
+                return "\r"
+            now[0] += advance
+            return None
+
+        root.idleExitCheck = policy
+        with patch.object(menu, "getKey", side_effect=key), patch.object(menu, "monotonic", side_effect=lambda: now[0]):
+            self.assertIsNone(root.run())
+        self.assertEqual(observed, [1.0, 11.0])
+
     def test_existing_private_run_in_a_consumer_is_not_overridden(self) -> None:
         class AppMenu(menu.c_menu):
             def _run(self, item):
@@ -74,8 +107,40 @@ class MenuIdleTests(unittest.TestCase):
         root.idleExitCheck = Mock(return_value=True)
         with patch.object(menu, "getKey", side_effect=[None, False]) as key:
             root.run()
-        self.assertEqual(key.call_count, 2)
+        self.assertEqual(key.call_count, 1)
         root.onExitMenu.assert_called_once()
+
+    def test_idle_veto_or_error_keeps_state_without_reentering(self) -> None:
+        for response in (False, "cannot close", RuntimeError("guard failed")):
+            with self.subTest(response=response):
+                root = self.view()
+                root.idleExitSafe = True
+                root.payload = ["keep"]
+                root.onEnterMenu = Mock()
+                root.onExitMenu = Mock(side_effect=[response, None])
+                root.idleExitCheck = Mock(return_value=True)
+                with patch.object(menu, "getKey", side_effect=[None, False]):
+                    self.assertIsNone(root.run())
+                root.onEnterMenu.assert_called_once()
+                self.assertEqual(root.onExitMenu.call_count, 2)
+                self.assertEqual(root.payload, ["keep"])
+                self.assertIsNone(menu._idle_session.get())
+
+    def test_outer_guard_veto_resumes_parent_after_clean_child_exit(self) -> None:
+        parent, child = self.view(), self.view()
+        parent.idleExitSafe = child.idleExitSafe = True
+        item = menu.c_menu_item("Child", "c", child)
+        parent.menu = [item]
+        parent.onEnterMenu = Mock(side_effect=lambda: setattr(parent, "_selectedItem", item))
+        parent.onExitMenu = Mock(side_effect=[False, None])
+        child.onExitMenu = Mock(return_value=None)
+        parent.idleExitCheck = Mock(return_value=True)
+        with patch.object(menu, "getKey", side_effect=["\r", None, False]):
+            self.assertIsNone(parent.run())
+        parent.onEnterMenu.assert_called_once()
+        child.onExitMenu.assert_called_once()
+        self.assertEqual(parent.onExitMenu.call_count, 2)
+        self.assertIsNone(menu._idle_session.get())
 
     def test_clean_child_unwinds_without_running_followup_action(self) -> None:
         parent, child = self.view(), self.view()

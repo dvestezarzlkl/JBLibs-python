@@ -1,4 +1,6 @@
-__version__ = "1.3.3"
+__version__ = "1.3.4"
+
+# 1.3.4: guarded idle unwind with exit veto and shared config serialization snapshots
 
 # 1.3.3: optional safe menu idle exit with stack protection and bounded key waits
 

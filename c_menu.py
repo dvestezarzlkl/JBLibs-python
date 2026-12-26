@@ -562,7 +562,7 @@ class MenuIdleState:
 
     Every menu on the call stack must explicitly declare idleExitSafe=True.
     Editors can expose a computed property returning False while dirty.
-    Exit hooks are protected because they may prompt or commit pending data.
+    Exit hooks are checked again during unwind and can still veto closing.
     """
 
     menus: tuple["c_menu", ...]
@@ -571,7 +571,7 @@ class MenuIdleState:
     @property
     def safe_to_close(self) -> bool:
         return bool(self.menus) and all(
-            menu.idleExitSafe is True and menu.onExitMenu is None for menu in self.menus
+            menu.idleExitSafe is True for menu in self.menus
         )
 
 
@@ -1536,10 +1536,11 @@ class c_menu:
     menuRecycle:bool=False
 
     idleExitSafe: bool = False
-    """Explicitly permits idle exit with no draft, result or exit hook to preserve.
+    """Explicitly permits idle exit with no draft or result to preserve.
 
     Defaults to protected. An editor may override this with a property that is
-    True only while its draft matches the saved state. Do not opt in menus
+    True only while its draft matches the saved state. A safe state must also
+    make its exit hook noninteractive. Do not opt in menus
     whose caller needs a result or performs work after a child returns.
     """
 
@@ -1586,19 +1587,39 @@ class c_menu:
             session = _MenuIdleSession(self.idleExitCheck)
             token = _idle_session.set(session)
         session.menus.append(self)
+        resume = False
         try:
-            return self.__run(item)
-        except _MenuIdleExit:
-            if not root:
-                raise
-            log.info("Menu session ended at an explicitly safe idle point")
-            return None
+            while True:
+                try:
+                    return self.__run(item, resume=resume)
+                except _MenuIdleExit:
+                    if not self._finish_idle_exit(item):
+                        resume = True
+                        self._selectedItem = None
+                        continue
+                    if not root:
+                        raise
+                    log.info("Menu session ended at an explicitly safe idle point")
+                    return None
         finally:
             session.menus.pop()
             if token is not None:
                 _idle_session.reset(token)
 
-    def __run(self, item: c_menu_item | None = None) -> str | None:
+    def _finish_idle_exit(self, item: c_menu_item | None) -> bool:
+        try:
+            if self.idleExitSafe is not True:
+                return False
+        except Exception:
+            log.exception("Idle safety state failed; keeping the menu open")
+            return False
+        result = self.callExitMenu(item, idle=True)
+        if isinstance(result, str) and result:
+            self.lastReturn = onSelReturn(err=result)
+            return False
+        return result is not False
+
+    def __run(self, item: c_menu_item | None = None, *, resume: bool = False) -> str | None:
         """ Spustí menu 
         pokud se spouští z parent menu tak 'item' obsahuje položku menu, která byla vybrána,
         tato položka je zapsána do self._runSelItem a může být použita v rámci tohoto objektu menu, navíc data z této položky
@@ -1617,11 +1638,12 @@ class c_menu:
             Union[None,str]: None pokud je vše v pořádku, jinak string s chybou
         
         """
-        self._runSelItem=item
-        self._mData=None
-        if self._runSelItem:
-            if hasattr(self._runSelItem,'data'):
-                self._mData=self._runSelItem.data
+        if not resume:
+            self._runSelItem=item
+            self._mData=None
+            if self._runSelItem:
+                if hasattr(self._runSelItem,'data'):
+                    self._mData=self._runSelItem.data
         
         first = True
         """První načtení menu a s tímspojené akce jako text loadnig nebo první zpoždění kvůli klávesnici"""
@@ -1632,7 +1654,7 @@ class c_menu:
         self.selectedItem = None
         self.menuRecycle=True
         
-        if self.onEnterMenu:
+        if not resume and self.onEnterMenu:
             try:
                 x=self.onEnterMenu()
                 if x is False:
@@ -1871,12 +1893,13 @@ class c_menu:
         """
         return self._lastCalcMenuWidth
                 
-    def callExitMenu(self,itm: 'c_menu')->Union[bool,str,None]:
+    def callExitMenu(self, itm: c_menu_item | None, *, idle: bool = False) -> bool | str | None:
         """Interní funkce  
         Zavolá funkci onExitMenu a zpracuje návratovou hodnotu
         
         Parameters:
-            itm (c_menu): položka menu, která byla vybrána
+            itm: položka menu, která byla vybrána
+            idle: při automatickém odchodu musí výjimka konec zakázat
             
         Returns:
             Union[bool,str,None]: návrat je:
@@ -1897,6 +1920,8 @@ class c_menu:
             except Exception as e:
                 self.lastReturn = onSelReturn(err=str(e))
                 log.error(f" Exception on onExitMenu",exc_info=True)
+                if idle:
+                    return False
         log.info(f" <<< Menu END ---")
         return None
     

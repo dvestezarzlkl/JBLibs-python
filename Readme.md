@@ -2,7 +2,7 @@
 
 Soubor pomocných knihoven pro python, changelog viz git změny
 
-v1.3.3
+v1.3.4
 
 For [tables in menus](table.md#stránkovaná-tabulka), put the column heading in
 the list immediately before the data and the actions below it. With
@@ -11,7 +11,9 @@ shows the page and visible range when the results span multiple pages.
 
 Opt-in [menu idle exit](c_menu.md#ukončení-nečinného-menu) uses a root policy
 and an explicit safe state for every open menu. Dirty editors, prompts and
-running actions keep their state.
+running actions keep their state. Idle exit uses the existing exit hooks,
+including a veto without replaying onEnterMenu. Configuration snapshots reuse
+`helper.config_values()`, the same serialization used by save_config.
 
 F5 data reload uses optional `c_menu.onRefresh()`; ordinary repaint/navigation
 does not invoke it. `input.select(..., refreshItems=provider)` can replace its
