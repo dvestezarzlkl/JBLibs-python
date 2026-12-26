@@ -9,6 +9,8 @@ on:
       - "term.py"
       - "term_windows.py"
       - "helper.py"
+      - "tests/test_menu_idle.py"
+      - "tests/test_config_values.py"
       - "tests/test_term_windows.py"
       - "lng/default.py"
       - "lng/cs-CZ.py"
@@ -31,6 +33,8 @@ on:
       - "term.py"
       - "term_windows.py"
       - "helper.py"
+      - "tests/test_menu_idle.py"
+      - "tests/test_config_values.py"
       - "tests/test_term_windows.py"
       - "lng/default.py"
       - "lng/cs-CZ.py"
@@ -72,7 +76,7 @@ jobs:
         run: python -c "from pathlib import Path; Path('log').mkdir(exist_ok=True)"
 
       - name: Compile terminal interaction modules
-        run: python -m py_compile c_menu.py input.py term.py term_windows.py helper.py tests/test_term_windows.py tests/test_c_menu_interrupt.py tests/test_choice_processing.py tests/test_ip_cidr_input.py tests/test_menu_documentation.py
+        run: python -m py_compile c_menu.py input.py term.py term_windows.py helper.py tests/test_term_windows.py tests/test_c_menu_interrupt.py tests/test_choice_processing.py tests/test_ip_cidr_input.py tests/test_menu_documentation.py tests/test_menu_idle.py tests/test_config_values.py
 
       - name: Run terminal interaction tests
-        run: python -m unittest tests.test_c_menu_interrupt tests.test_choice_processing tests.test_menu_documentation tests.test_ip_cidr_input tests.test_terminal_input tests.test_terminal_table tests.test_term_windows -v
+        run: python -m unittest tests.test_c_menu_interrupt tests.test_choice_processing tests.test_menu_documentation tests.test_ip_cidr_input tests.test_terminal_input tests.test_terminal_table tests.test_term_windows tests.test_menu_idle tests.test_config_values -v
