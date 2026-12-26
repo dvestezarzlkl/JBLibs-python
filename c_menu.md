@@ -1,7 +1,7 @@
 # Terminálová menu JBLibs
 
 Referenční kontrakt pro [c_menu.py](c_menu.py) a související dialogy
-v [input.py](input.py), ověřený proti implementaci JBLibs 1.3.2.
+v [input.py](input.py), ověřený proti implementaci JBLibs 1.3.3.
 `onRefresh` a `refreshItems` jsou nové v 1.3.1; původní lifecycle F5 zůstává.
 Ubuntu je primární platforma, nativní Windows backend má stejný kontrakt menu.
 Nevytvářej druhou smyčku vstupu, stránkování ani ANSI renderer ve spotřebiteli.
@@ -16,6 +16,7 @@ Nevytvářej druhou smyčku vstupu, stránkování ani ANSI renderer ve spotřeb
 - [Kompletní c_menu_item](#kompletní-c_menu_item)
 - [Záhlaví, bloky, barvy a sekce](#záhlaví-bloky-barvy-a-sekce)
 - [Nastavení c_menu a možnosti přetížení](#nastavení-c_menu-a-možnosti-přetížení)
+- [Ukončení nečinného menu](#ukončení-nečinného-menu)
 - [Klávesnice, F5 a registrované akce](#klávesnice-f5-a-registrované-akce)
 - [Výběr, stránkování, filtr a checkboxy](#výběr-stránkování-filtr-a-checkboxy)
 - [Další metody a interní rozhraní](#další-metody-a-interní-rozhraní)
@@ -422,6 +423,49 @@ Doporučené přetížení: pět hooků, vlastní pomocníky typu `update_header
 `basicTitle`, aplikační akce a kontext. Pokud přetížíš `run`, zachovej parametr
 `item` a návrat `str | None`, volej `super().run(item)` a globální změny obnovuj
 ve `finally`. `onAfterSelect` je hook **položky**, nikoli automatická metoda menu.
+
+## Ukončení nečinného menu
+
+Od 1.3.3 může kořenové menu nastavit `idleExitCheck(state: MenuIdleState) -> bool`.
+Kontrola běží jednou za sekundu při čekání na klávesu a zdědí ji i podmenu
+otevřená přes `run()`. Bez kontroly se zachová původní blokující vstup.
+`state.menus` je tuple otevřených menu od kořene a `state.idle_seconds`
+měří současné čekání na vstup. Klávesa, návrat z akce i otevření podmenu
+začnou nové čekání. Politika se nevolá během callbacku ani vstupního dialogu.
+
+Přesné `True` požádá o ukončení celé této relace menu. Framework žádost povolí
+jen při `state.safe_to_close`. **Všechna** menu v řetězci musí mít
+`idleExitSafe is True` a žádný `onExitMenu`. Výchozí `idleExitSafe=False`
+chrání neznámý stav a rozpracované editory. Vlastnost lze vypočítávat z draftu.
+
+```python
+class Overview(c_menu):
+    idleExitSafe = True
+
+class Editor(c_menu):
+    @property
+    def idleExitSafe(self) -> bool:
+        return self.draft == self.saved
+
+root = Overview(menu=[], quitEnable=False)
+root.idleExitCheck = lambda state: state.idle_seconds >= 900
+```
+
+Označ jen menu, jehož celý stav smí zaniknout. Pokud volající očekává výsledek
+nebo dokončuje změnu po návratu z dítěte, nech daný řetězec chráněný.
+Selektory, checkboxy a běžné vstupy se automaticky nepřihlašují k idle exit.
+Exit hook se nevolá, protože může vyžadovat potvrzení nebo provést uložení.
+Úklid zdrojů vlastní `finally`, které se při ukončení normálně provede.
+Soukromý řídicí návrat rozvine stack až ke kořenovému `run()`, takže se
+nespustí kód ukládající návrh po návratu z podmenu ani `onAfterSelect`.
+Kořen vrátí `None`. Chyba politiky menu ponechá běžet.
+Pravidla odpojení terminálu nebo systémových operací patří volající aplikaci.
+SysApps přidává vlastní ověření Screen a procesního zámku.
+
+`term.getKey(..., timeout=seconds)` podporuje volitelný kladný čas.
+Vypršení vrací `None`, zatímco zrušení přes ESC zůstává `False`.
+Terminál se obnoví i po timeoutu. Aplikace nemá vytvářet vlastní smyčku
+čtení kláves jen kvůli měření nečinnosti.
 
 ## Klávesnice, F5 a registrované akce
 

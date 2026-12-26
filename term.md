@@ -1,5 +1,13 @@
 # Terminal backend changes
 
+## 1.3.3
+
+- Optional positive `getKey(timeout=seconds)` bounds a key wait on Ubuntu and
+  Windows. Timeout returns `None`, while ESC cancellation remains `False`.
+- The terminal mode is restored on timeout. Existing callers without a timeout
+  keep the blocking behavior. The [menu idle policy](c_menu.md#ukončení-nečinného-menu)
+  owns cooperative menu exit.
+
 ## 1.3.0
 
 - Ubuntu retains the existing termios input and CSI/SS3 framing implementation.

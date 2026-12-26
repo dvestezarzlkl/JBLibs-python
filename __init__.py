@@ -1,4 +1,6 @@
-__version__ = "1.3.2"
+__version__ = "1.3.3"
+
+# 1.3.3: optional safe menu idle exit with stack protection and bounded key waits
 
 # 1.3.2: stable table headers/actions, page ranges and single-page selection in select()
 

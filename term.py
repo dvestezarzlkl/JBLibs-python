@@ -203,8 +203,9 @@ def getKey(
     forKeys: str = '',
     q_isExit: bool = False,
     ENTER_isExit: bool = False,
-    ESC_isExit: bool = False
-) -> str | bool:
+    ESC_isExit: bool = False,
+    timeout: float | None = None,
+) -> str | bool | None:
     """
     Čeká na stisk klávesy a tu vrací do volající funkce, podporuje esc sekvence šipek
     
@@ -221,6 +222,7 @@ def getKey(
         q_isExit (bool,optional): (False) pokud je True, tak stisk klávesy 'q' ukončí tuto funkci a vrátí False
         ENTER_isExit (bool,optional): (False) pokud je True, tak stisk klávesy ENTER ukončí tuto funkci a vrátí True
         ESC_isExit (bool): (False) pokud je True, tak stisk klávesy ESC ukončí tuto funkci a vrátí False
+        timeout: Volitelný kladný počet sekund. Po vypršení vrátí None, nikoli ESC/False.
 
     Returns:
         Union[str,bool,None]
@@ -234,11 +236,17 @@ def getKey(
 
     """
     forKeys = str(forKeys).lower()
+    if timeout is not None and timeout <= 0:
+        raise ValueError("timeout must be positive or None")
+    deadline = None if timeout is None else time.monotonic() + timeout
 
     set_nonBlocking_terminal_input()
     try:
         while True:
-            key = getK()
+            remaining = None if deadline is None else deadline - time.monotonic()
+            if remaining is not None and remaining <= 0:
+                return None
+            key = getK(remaining) if deadline is not None else getK()
             if not key:
                 continue
             if key == "\x1b":

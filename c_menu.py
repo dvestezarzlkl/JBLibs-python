@@ -9,7 +9,9 @@ from typing import Callable, Any, Union, List, Tuple
 import traceback
 from .term import getKey,text_inverse,text_remove_terminal_ASCII_ESC,cls, text_color, en_color, print_processing_status
 from .helper import constrain
-from time import sleep
+from time import sleep, monotonic
+from contextvars import ContextVar
+from dataclasses import dataclass, field
 
 from .helper import getLogger
 log = getLogger(__name__)
@@ -553,6 +555,38 @@ class c_menu_block_items:
             List[Tuple[str,str]]: výstupní hodnota
         """
         return self._l
+
+@dataclass(frozen=True)
+class MenuIdleState:
+    """Snapshot while awaiting a menu key, after all callbacks finished.
+
+    Every menu on the call stack must explicitly declare idleExitSafe=True.
+    Editors can expose a computed property returning False while dirty.
+    Exit hooks are protected because they may prompt or commit pending data.
+    """
+
+    menus: tuple["c_menu", ...]
+    idle_seconds: float
+
+    @property
+    def safe_to_close(self) -> bool:
+        return bool(self.menus) and all(
+            menu.idleExitSafe is True and menu.onExitMenu is None for menu in self.menus
+        )
+
+
+@dataclass
+class _MenuIdleSession:
+    check: Callable[[MenuIdleState], bool] | None
+    menus: list["c_menu"] = field(default_factory=list)
+
+
+class _MenuIdleExit(BaseException):
+    """Unwind to the root without running actions after nested run() calls."""
+
+
+_idle_session: ContextVar[_MenuIdleSession | None] = ContextVar("menu_idle_session", default=None)
+
 
 class c_menu:
     """ Třída reprezentující menu, doporučuje se extend s přepisem potřebných hodnot """
@@ -1501,10 +1535,70 @@ class c_menu:
 
     menuRecycle:bool=False
 
+    idleExitSafe: bool = False
+    """Explicitly permits idle exit with no draft, result or exit hook to preserve.
+
+    Defaults to protected. An editor may override this with a property that is
+    True only while its draft matches the saved state. Do not opt in menus
+    whose caller needs a result or performs work after a child returns.
+    """
+
+    idleExitCheck: Callable[[MenuIdleState], bool] | None = None
+    """Root-owned policy, called once per second only while waiting for a key.
+
+    True requests a normal unwind of this menu session, only when every menu
+    on the stack is safe_to_close. No checks run during callbacks or prompts.
+    Nested menus inherit the root policy. None preserves blocking input.
+    """
+
     onRefresh: Callable[[], onSelReturn | None] | None = None
     """Optional explicit F5 data refresh; ordinary repaint/navigation never calls it."""
 
-    def run(self,item:c_menu_item=None) -> Union[None,str]:
+    def _read_menu_key(self) -> str | bool | None:
+        session = _idle_session.get()
+        if session is None or session.check is None:
+            return getKey(ESC_isExit=True)
+        started = monotonic()
+        while True:
+            key = getKey(ESC_isExit=True, timeout=1.0)
+            if key is not None:
+                return key
+            state = MenuIdleState(tuple(session.menus), monotonic() - started)
+            try:
+                close = session.check(state)
+                safe = state.safe_to_close
+            except Exception:
+                log.exception("Idle exit policy failed; keeping the menu open")
+                continue
+            if close is True and safe:
+                raise _MenuIdleExit()
+
+    def run(self, item: c_menu_item | None = None) -> str | None:
+        """Run this menu and restore session context on every exit path.
+
+        Idle exit unwinds through finally blocks to this session's root.
+        Protected menus and callbacks are never interrupted by the policy.
+        """
+        session = _idle_session.get()
+        root = session is None
+        token = None
+        if session is None:
+            session = _MenuIdleSession(self.idleExitCheck)
+            token = _idle_session.set(session)
+        session.menus.append(self)
+        try:
+            return self._run(item)
+        except _MenuIdleExit:
+            if not root:
+                raise
+            log.info("Menu session ended at an explicitly safe idle point")
+            return None
+        finally:
+            session.menus.pop()
+            if token is not None:
+                _idle_session.reset(token)
+
+    def _run(self, item: c_menu_item | None = None) -> str | None:
         """ Spustí menu 
         pokud se spouští z parent menu tak 'item' obsahuje položku menu, která byla vybrána,
         tato položka je zapsána do self._runSelItem a může být použita v rámci tohoto objektu menu, navíc data z této položky
@@ -1564,7 +1658,7 @@ class c_menu:
             first = False
 
             try:
-                xc=getKey(ESC_isExit=True)
+                xc=self._read_menu_key()
             except KeyboardInterrupt:
                 # Ctrl+C zachytáváme pouze při bezpečném čekání na vstup.
                 # KeyboardInterrupt z běžící onSelect akce se sem nedostane a
