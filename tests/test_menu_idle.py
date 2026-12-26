@@ -31,6 +31,15 @@ class MenuIdleTests(unittest.TestCase):
     def view(self):
         return menu.c_menu(menu=[], quitEnable=False)
 
+    def test_existing_private_run_in_a_consumer_is_not_overridden(self) -> None:
+        class AppMenu(menu.c_menu):
+            def _run(self, item):
+                raise AssertionError("This application helper is unrelated to the menu loop")
+
+        root = AppMenu(menu=[], quitEnable=False)
+        with patch.object(menu, "getKey", return_value=False):
+            self.assertIsNone(root.run())
+
     def test_idle_ends_only_explicitly_safe_menu_and_restores_context(self) -> None:
         for safe in (False, True):
             root = self.view()

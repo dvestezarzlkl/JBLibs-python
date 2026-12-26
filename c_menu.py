@@ -1587,7 +1587,7 @@ class c_menu:
             token = _idle_session.set(session)
         session.menus.append(self)
         try:
-            return self._run(item)
+            return self.__run(item)
         except _MenuIdleExit:
             if not root:
                 raise
@@ -1598,7 +1598,7 @@ class c_menu:
             if token is not None:
                 _idle_session.reset(token)
 
-    def _run(self, item: c_menu_item | None = None) -> str | None:
+    def __run(self, item: c_menu_item | None = None) -> str | None:
         """ Spustí menu 
         pokud se spouští z parent menu tak 'item' obsahuje položku menu, která byla vybrána,
         tato položka je zapsána do self._runSelItem a může být použita v rámci tohoto objektu menu, navíc data z této položky
