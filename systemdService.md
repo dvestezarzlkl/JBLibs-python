@@ -131,7 +131,7 @@ Tyto třídy dědí z `c_unit_status` a slouží k reprezentaci specifických st
 
 #### `c_unit.s_units(serviceName: str) -> List[c_unitsRetRow]`
 
-Tato statická funkce slouží k získání seznamu jednotek `systemd` pomocí příkazu `systemctl list-units`. Funkce vrací seznam objektů třídy `c_unitsRetRow`, které reprezentují jednotlivé řádky výsledků příkazu. Jako parametr přijímá název služby nebo časovače, přičemž rozlišení probíhá na základě přípony (`.service` nebo `.timer`).
+Tato statická funkce slouží k získání seznamu jednotek `systemd` pomocí příkazu `systemctl list-units`. Funkce vrací seznam objektů třídy `c_unitsRetRow`, které reprezentují jednotlivé řádky výsledků příkazu. Jako parametr přijímá název služby nebo časovače, přičemž rozlišení probíhá na základě přípony (`.service` nebo `.timer`). Popis jednotky je v posledním sloupci a zachovává celý text včetně mezer.
 
 #### `c_unit.s_units_files(serviceName: str) -> List[c_unitsFilesRetRow]`
 

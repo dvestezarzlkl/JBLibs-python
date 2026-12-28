@@ -21,7 +21,7 @@ class c_unitsRetRow:
     sub: str = ""
     description: str = ""
     
-    def __init__(self,row:str=None):
+    def __init__(self, row: str | None = None) -> None:
         # legacy like init
         self.unit = self.unit
         self.load = self.load
@@ -31,9 +31,9 @@ class c_unitsRetRow:
         
         if not row:
             return
-        r=row.split(None,5)
-        if len(r)==5:
-            self.unit, self.load, self.active, self.sub, self.description = r
+        columns = row.split(maxsplit=4)
+        if len(columns) == 5:
+            self.unit, self.load, self.active, self.sub, self.description = columns
     
 class c_unitsFilesRetRow:
     """ slouží pro zobrazení výsledků z show"""

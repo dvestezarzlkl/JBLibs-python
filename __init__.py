@@ -1,4 +1,6 @@
-__version__ = "1.3.4"
+__version__ = "1.3.5"
+
+# 1.3.5 keeps complete descriptions in systemd unit listings.
 
 # 1.3.4: guarded idle unwind with exit veto and shared config serialization snapshots
 

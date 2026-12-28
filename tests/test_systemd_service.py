@@ -26,6 +26,27 @@ def unit() -> c_unit:
     return value
 
 
+class SystemdListUnitsTests(unittest.TestCase):
+    def test_list_units_preserves_multiword_descriptions(self) -> None:
+        completed = subprocess.CompletedProcess(
+            ["systemctl", "list-units", "--plain", "--all", "openvpn*.service"],
+            0,
+            "UNIT                   LOAD   ACTIVE SUB     DESCRIPTION\n"
+            "openvpn.service        loaded active exited  OpenVPN service\n"
+            "openvpn@dev.service    loaded active running OpenVPN connection to dev\n"
+            "\n2 loaded units listed.\n",
+            "",
+        )
+        with patch("libs.JBLibs.systemdService.subprocess.run", return_value=completed):
+            aggregate, client = c_unit.s_units("openvpn*.service")
+
+        self.assertEqual(aggregate.unit, "openvpn.service")
+        self.assertEqual(aggregate.description, "OpenVPN service")
+        self.assertEqual(client.unit, "openvpn@dev.service")
+        self.assertEqual((client.load, client.active, client.sub), ("loaded", "active", "running"))
+        self.assertEqual(client.description, "OpenVPN connection to dev")
+
+
 class SystemdResetFailedTests(unittest.TestCase):
     def test_explicit_dotted_service_name_keeps_its_suffix(self):
         with patch("libs.JBLibs.systemdService.haveSystemd", return_value=True):

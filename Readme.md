@@ -2,7 +2,7 @@
 
 Soubor pomocných knihoven pro python, changelog viz git změny
 
-v1.3.4
+v1.3.5
 
 For [tables in menus](table.md#stránkovaná-tabulka), put the column heading in
 the list immediately before the data and the actions below it. With
