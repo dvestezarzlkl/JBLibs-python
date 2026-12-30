@@ -16,6 +16,8 @@ svůj sdílený snapshot bez vlastní obsluhy kláves nebo dalšího refresh men
 všechny parametry položek, přenos `data` do `_mData`, společný derivát a záhlaví.
 Pro dlouhé seznamy použij `select(itemsOnPage=N)`. [Stránkovaná tabulka](table.md#stránkovaná-tabulka)
 ukazuje, jak na každé stránce ponechat záhlaví, sekci a akce pomocí `still=True`.
+[Rozsah F3](c_menu.md#rozsah-f3) řídí `FilterScope` v `c_menu` i `select`.
+[Výběr hledaných sloupců](table.md#sloupce-pro-f3) patří do `render_table_rows`.
 
 `term_windows.py` je nativní Windows backend pro `term.py`: mapuje konzolové
 klávesy na stejné CSI/SS3 hodnoty jako Ubuntu a řídí pouze Windows konzoli.

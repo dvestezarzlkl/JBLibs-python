@@ -1,4 +1,6 @@
-__version__ = "1.3.7"
+__version__ = "1.3.8"
+
+# 1.3.8: F3 scope for menu labels, right-hand values and selected table fields.
 
 # 1.3.7: shared full-text menu search over complete formatted table rows.
 

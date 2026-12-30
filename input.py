@@ -10,7 +10,7 @@ loadLng()
 
 import re, getpass, importlib
 from ipaddress import ip_network
-from .c_menu import MenuFilter, printBlock,onSelReturn,c_menu_block_items,c_menu_item
+from .c_menu import FilterScope, MenuFilter, printBlock,onSelReturn,c_menu_block_items,c_menu_item
 from typing import Union,Callable,Optional,Any
 from .format import cliSize
 from pathlib import Path
@@ -21,7 +21,7 @@ from typing import TYPE_CHECKING
 if TYPE_CHECKING:
     from .c_menu import c_menu_block_items
     
-__VERSION__ = "3.7.0"
+__VERSION__ = "3.8.0"
     
 confirm_choices: list[tuple[str, str]] = [
     ['y', TXT_INPUT_YES],
@@ -476,7 +476,7 @@ def get_pwd(
     maxLen: int = 64,
     errTx: str = TXT_SSMD_ERR19
 ) -> str:
-    """
+    r"""
     Ask for a password, validate it, and return the valid password.
     
     Parameters:
@@ -688,11 +688,16 @@ class select_item:
     still: bool = False
     """Always show this action at its source position, outside paging and F3."""
 
-    def __init__(self, label: str, choice: str = "", data: Any = None, still: bool = False) -> None:
+    atRight: str = ""
+    """Short public value displayed on the right, searched only in FULL mode."""
+
+    def __init__(self, label: str, choice: str = "", data: Any = None,
+                 still: bool = False, atRight: str = "") -> None:
         self.label=label
         self.choice=choice
         self.data=data
         self.still = still
+        self.atRight = atRight
 
 class selectReturn:
     """Výsledek funkce select"""
@@ -718,6 +723,7 @@ def select(
     itemsOnPage:int=0,
     refreshItems: Callable[[], list[select_item | c_menu_item | None]] | None = None,
     filterMatch: Callable[[c_menu_item, MenuFilter], bool] | None = None,
+    filterScope: FilterScope = FilterScope.FULL,
 ) ->selectReturn:
     """Zobrazí seznam položek a čeká na výběr jedné z nich  
     POZOR, protože využívá menu, tak maže obrazovku
@@ -743,7 +749,8 @@ def select(
             Čísla/choice a data položek zůstávají stabilní při filtrování.
         refreshItems (Callable|None): volitelný provider nových položek při F5.
             Zachová filtr a platnou stránku; běžná navigace provider nevolá.
-        filterMatch: vlastní shoda pro běžné řádky při aktivním F3 filtru.
+        filterMatch: vlastní shoda při aktivním F3 filtru má přednost před filterScope.
+        filterScope: FULL zahrne i atRight, BODY hledá jen v popisku či sloupcích tabulky.
 
     Returns:
         selectReturn: item obsahuje vybraný c_menu_item nebo None při zrušení.
@@ -822,6 +829,7 @@ def select(
                     sourceItems[i].choice,
                     lambda f: onSelReturn(endMenu=True),
                     data=sourceItems[i].data,
+                    atRight=sourceItems[i].atRight,
                     processingText="",
                     still=sourceItems[i].still,
                 ))
@@ -966,10 +974,12 @@ def select(
                 return onSelReturn(endMenu=True)
 
         m = _PagedSelect()
+        m.filterScope = filterScope
         error = m.run()
         selected = m.accepted if error is None else None
     else:
         m=c_menu(menuItems,minMessageWidth,True,False,title,subTitle)
+        m.filterScope = filterScope
         if refreshItems is not None:
             def refresh_plain() -> None:
                 m.menu = prepare_items(refreshItems())

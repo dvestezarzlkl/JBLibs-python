@@ -1,7 +1,7 @@
 # Terminálová menu JBLibs
 
 Referenční kontrakt pro [c_menu.py](c_menu.py) a související dialogy
-v [input.py](input.py), ověřený proti implementaci JBLibs 1.3.4.
+v [input.py](input.py), ověřený proti implementaci JBLibs 1.3.8.
 `onRefresh` a `refreshItems` jsou nové v 1.3.1; původní lifecycle F5 zůstává.
 Ubuntu je primární platforma, nativní Windows backend má stejný kontrakt menu.
 Nevytvářej druhou smyčku vstupu, stránkování ani ANSI renderer ve spotřebiteli.
@@ -19,6 +19,7 @@ Nevytvářej druhou smyčku vstupu, stránkování ani ANSI renderer ve spotřeb
 - [Ukončení nečinného menu](#ukončení-nečinného-menu)
 - [Klávesnice, F5 a registrované akce](#klávesnice-f5-a-registrované-akce)
 - [Výběr, stránkování, filtr a checkboxy](#výběr-stránkování-filtr-a-checkboxy)
+- [Rozsah F3](#rozsah-f3)
 - [Další metody a interní rozhraní](#další-metody-a-interní-rozhraní)
 - [Ověření a vzory ze SysApps](#ověření-a-vzory-ze-sysapps)
 
@@ -522,8 +523,9 @@ def choose_profile():
 
 ```python
 select(msg, items, minMessageWidth=0, title=TXT_SELECT_TITLE, subTitle="",
-       processingText=None, itemsOnPage=0, refreshItems=None)  # -> selectReturn
-select_item(label, choice="", data=None, still=False)
+       processingText=None, itemsOnPage=0, refreshItems=None,
+       filterMatch=None, filterScope=FilterScope.FULL)  # -> selectReturn
+select_item(label, choice="", data=None, still=False, atRight="")
 ```
 
 `items` je neprázdný list `select_item`, `None`, `c_menu_title_label` nebo
@@ -540,6 +542,8 @@ ESC vrátí objekt `selectReturn(item=None, calcWidth=...)`, nevypíše vybranou
 | `0` (výchozí) | Původní běžný výběr bez stránkování/filtru. |
 | celé číslo `1`–`100` | Vestavěné stránkování; PgUp/PgDn předchozí/další, Home/End první/poslední, F3 filtr. `bool` není platná velikost. |
 
+### Rozsah F3
+
 F3 hledá všechna zadaná slova v libovolném pořadí, bez ohledu na velikost
 písmen a diakritiku. Například `new ap` najde `new21_dalas_ap1`. Zahrnuje
 popisek, text vpravo a celé formátované sloupce tabulky před zkrácením.
@@ -549,6 +553,33 @@ Esc a neplatný výraz zachovají předchozí filtr. Zkratky i data zůstávají
 Regulární výraz začni `re:`, například `re:^srv[0-9]+`. Kvůli starším zkratkám
 se u jednoslovného dotazu rozpozná také úvodní `^`, koncový `$`, `[` nebo `|`.
 Běžná IP adresa se hledá doslovně.
+
+Od 1.3.8 nastav `menu.filterScope` na instanci `c_menu` nebo předej stejný
+parametr funkci `select`. Používej hodnoty výčtu `FilterScope` z `c_menu`.
+
+| Rozsah | Co F3 prohledává |
+|---|---|
+| `FilterScope.FULL` (výchozí) | Popisek nebo vybrané veřejné buňky a navíc `atRight`. |
+| `FilterScope.BODY` | Jen popisek nebo vybrané veřejné buňky. Hodnota vpravo zůstává viditelná. |
+
+```python
+from libs.JBLibs.c_menu import FilterScope, c_menu, c_menu_item
+from libs.JBLibs.input import select, select_item
+
+overview = c_menu([])
+overview.filterScope = FilterScope.BODY
+overview.filterText = "online"
+assert not overview.filter_matches(c_menu_item("Praha", atRight="Online"))
+
+def choose_host():
+    return select(None, [select_item("Praha", "p", atRight="Online")],
+                  itemsOnPage=20, filterScope=FilterScope.BODY)
+```
+
+Oba režimy respektují [výběr sloupců](table.md#sloupce-pro-f3) v rendereru.
+Zkratky, skryté položky a obsah `.data` do výchozího hledání nevstupují.
+Vlastní `filterMatch` nebo přepsané `filter_matches` určuje shodu samo.
+Při F5 se použije stejný rozsah na nově sestavené řádky.
 
 Stránkovaný `select` váže F3 na `c_menu.set_filter`. Pro vlastní zdroj dat lze
 předat `filterMatch=lambda item, query: query.search(item.data.public_name)`.
@@ -576,6 +607,25 @@ Filtr zůstane, stránka se omezí na platný rozsah, starý vybraný objekt se 
 Chyba provideru zachová staré řádky a zobrazí chybu. Funguje i bez stránkování.
 Bez provideru F5 používá původní zobrazovací lifecycle nad původním seznamem.
 Funkce nerozhoduje o doménové cache ani automatickém ukládání.
+
+#### Shoda s JBCore
+
+Společná [testovací data](tests/filter_examples.json) čte Python i ověřovací
+skript pro skutečnou třídu JBCore. Spusť z kořene JBLibs s cestou k vlastnímu
+ověřenému checkoutu JBCore.
+
+```text
+python -m unittest tests.test_choice_processing
+node tests/check_jb_fulltext.cjs /path/to/JBCore_zlkl/libraries/dvestezar/js/JBFullTextTable.js
+```
+
+Oba filtry normalizují text přes NFD a hledají všechna slova. JBCore odstraňuje
+značky U+0300 až U+036F, používá `toLowerCase()`, dělí na mezerách a zapíná
+JavaScript RegExp přepínačem. JBLibs odstraňuje kombinující značky, pro slova
+používá `casefold()` a dělí i na tabulátorech a dalších bílých znacích.
+Proto `STRASSE` najde `Straße` v terminálu. Python používá `re.IGNORECASE`,
+prefix `re:` a výše popsané zkratky. Výraz se před kompilací nepřevádí na
+malá písmena. U odlišných výsledků je v testovacích datech zvlášť hodnota `js`.
 
 ### select_check a SelectCheckResult
 

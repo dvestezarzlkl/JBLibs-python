@@ -139,9 +139,27 @@ def _format_cell(raw: object, formatter: CellFormatter) -> str:
         return format(number, f".{int(precision)}f")
 
 
+def _search_positions(
+    keys: Sequence[str | int], columns: Sequence[str | int],
+) -> tuple[int, ...]:
+    """Resolve public field names or zero-based display positions once per table."""
+    if isinstance(columns, (str, bytes)) or not isinstance(columns, Sequence):
+        raise TypeError("search_columns must be a sequence of names or positions")
+    positions: set[int] = set()
+    for column in columns:
+        if isinstance(column, str) and column in keys:
+            positions.add(keys.index(column))
+        elif type(column) is int and 0 <= column < len(keys):
+            positions.add(column)
+        else:
+            raise ValueError(f"Unknown search column: {column!r}")
+    return tuple(sorted(positions))
+
+
 def render_table_rows(
     rows: Iterable[TableRow], fields: Mapping[str | int, TableFieldSpec], *, separator: str = " | ",
     max_width: int | None = None,
+    search_columns: Sequence[str | int] | None = None,
 ) -> TableRowsResult:
     """Render the header and data as individual rows and return their visible width.
 
@@ -150,9 +168,14 @@ def render_table_rows(
     `[heading, format, on_done, max_width, align]` with optional trailing entries.
     The callback receives the original value and the formatted single-line
     cell before clipping. Widths ignore terminal escape sequences. If a
-    table-wide limit is given, shrink the widest columns first.
+    table-wide limit is given, shrink the widest columns first. search_columns
+    selects formatted F3 cells by field name or zero-based display position.
+    None searches all rendered fields, an empty sequence searches none.
     """
     columns = tuple((key, _field(spec)) for key, spec in fields.items())
+    positions = None if search_columns is None else _search_positions(
+        tuple(key for key, _ in columns), search_columns,
+    )
     if not columns:
         return TableRowsResult([], 0)
     separator = _inline(separator)
@@ -191,7 +214,12 @@ def render_table_rows(
             padding = " " * (width - _visible_width(cell))
             aligned.append(padding + cell if field.align == "right" else cell + padding)
         line = separator.join(aligned)
-        lines.append(RenderedTableRow(line, text_remove_terminal_ASCII_ESC(separator.join(row))) if index else line)
+        if index:
+            # Keep the original text for existing regex filters. Explicit scopes
+            # search only selected public cells, without decoration or separators.
+            searchable = separator.join(row) if positions is None else " ".join(row[i] for i in positions)
+            line = RenderedTableRow(line, text_remove_terminal_ASCII_ESC(searchable))
+        lines.append(line)
     return TableRowsResult(lines, sum(widths) + separators)
 
 

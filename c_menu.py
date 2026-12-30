@@ -11,9 +11,11 @@ from typing import Callable, Any, Union, List, Tuple
 import traceback
 from .term import TerminalKey, getKey,text_inverse,text_remove_terminal_ASCII_ESC,cls, text_color, en_color, print_processing_status
 from .helper import constrain
+from .table import RenderedTableRow
 from time import sleep, monotonic
 from contextvars import ContextVar
 from dataclasses import dataclass, field
+from enum import Enum
 
 from .helper import getLogger
 log = getLogger(__name__)
@@ -110,10 +112,22 @@ class onSelReturn:
         """Vrací True pokud je nastavena chybová hláška"""
         return bool(self.err)
 
+def _filter_field(value: str) -> str:
+    """Only our table renderer supplies public text beyond the visible label."""
+    return value.search_text if isinstance(value, RenderedTableRow) else str(value)
+
+
 def _fold_filter(value: str) -> str:
     """Fold display accents without changing regex escapes or interpreting data."""
     plain = text_remove_terminal_ASCII_ESC(value)
     return "".join(c for c in unicodedata.normalize("NFD", plain) if not unicodedata.combining(c))
+
+
+class FilterScope(Enum):
+    """Public text included in the default F3 match for a visible row."""
+
+    BODY = "body"  # label or permitted formatted table cells
+    FULL = "full"  # BODY plus the right-hand value
 
 
 @dataclass(frozen=True)
@@ -301,7 +315,7 @@ class c_menu_item:
         if not isinstance(value,str):
             value=str(value)
         # A clipped RenderedTableRow carries its complete formatted text, never raw data.
-        self.filter_text: str = getattr(value, "search_text", value)
+        self.filter_text: str = _filter_field(value)
         # remove cr lf tab vpodstatě
         value = ''.join([i for i in value if not i in ["\n\r\t"] ])
         self._label = value
@@ -631,6 +645,7 @@ class c_menu:
     """ Třída reprezentující menu, doporučuje se extend s přepisem potřebných hodnot """
 
     pattern: MenuFilter | re.Pattern[str] | None = None
+    _filter_scope: FilterScope = FilterScope.FULL
 
     _filter_prompt: str = ""
     _filter_note: str = ""
@@ -650,13 +665,26 @@ class c_menu:
     def filterText(self, query: str) -> None:
         self.pattern = MenuFilter.compile(query.strip()) if query.strip() else None
 
+    @property
+    def filterScope(self) -> FilterScope:
+        """Which public fields F3 searches. FULL includes atRight by default."""
+        return self._filter_scope
+
+    @filterScope.setter
+    def filterScope(self, scope: FilterScope) -> None:
+        if not isinstance(scope, FilterScope):
+            raise TypeError("filterScope must be a FilterScope")
+        self._filter_scope = scope
+
     def filter_matches(self, item: c_menu_item) -> bool:
         """Override for domain-specific matching. Never index arbitrary item.data."""
+        if item.hidden:
+            return False
         if self.pattern is None:
             return True
         text = item.filter_text
-        if item.atRight:
-            text += " " + str(item.atRight)
+        if self.filterScope is FilterScope.FULL and item.atRight:
+            text += " " + _filter_field(item.atRight)
         return bool(self.pattern.search(text_remove_terminal_ASCII_ESC(text).strip()))
 
     def set_filter(self, _item: c_menu_item | None) -> onSelReturn | None:

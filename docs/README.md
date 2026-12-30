@@ -51,6 +51,7 @@ flowchart TD
 | Číst klávesy a použít stejné menu na Ubuntu a Windows | [Terminál a konzolové backendy](../term.md) |
 | Uspořádat sloupce, šířky a barvy či předat jeden řádek menu | [Tabulky](../table.md) |
 | Udržet záhlaví a akce při F3, F5 a stránkování | [Stránkovaná tabulka a `still`](../table.md#stránkovaná-tabulka) |
+| Určit, ve kterých údajích F3 hledá | [Rozsah řádku](../c_menu.md#rozsah-f3) a [sloupce tabulky](../table.md#sloupce-pro-f3) |
 | Načíst jazyk, konfiguraci a logger aplikace, validovat typ nebo převést starší konfigurační formát | [Helper](../helper.md), [JBJH](../jbjh.md), [Configurator](../configurator.md), [JBEncode](../JBEncode.md) |
 | Pracovat se soubory, získat diskovou inventuru, udělat zálohu nebo pracovat se swapem | [Soubory, disky, swap a zálohy](storage.md), [prohlížeč souborů](../Readme_fs_helper.md) |
 | Zjistit identitu hostu, spravovat službu a timer, pracovat s UART nebo Gitem | [Host, systemd, UART a Git](host-integrations.md), [systemd API](../systemdService.md) |

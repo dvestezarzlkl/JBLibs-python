@@ -1,0 +1,15 @@
+[
+  {"cells":["new21_dalas_ap1","Offline"], "query":"new ap", "match":true},
+  {"cells":["new21_dalas_ap1","Offline"], "query":"AP1  NEW", "match":true},
+  {"cells":["new21_dalas_ap1","Offline"], "query":"AP2 new", "match":false},
+  {"cells":["Žďár","Připojen"], "query":"pripojen zdar", "match":true},
+  {"cells":["A","Brno","Připojen"], "columns":[2,1], "query":"BRNO při", "match":true},
+  {"cells":["A","Brno","Připojen"], "columns":[1], "query":"BRNO při", "match":false},
+  {"cells":["A","Brno"], "columns":[], "query":"brno", "match":false},
+  {"cells":["A","Brno"], "columns":[], "query":"", "match":true},
+  {"cells":["10x8y1"], "query":"10.8.1", "match":false},
+  {"cells":["AP12","Praha"], "query":"ap[0-9]+", "regex":true, "match":true},
+  {"cells":["A","Brno"], "query":"brno\ta", "match":true, "js":false},
+  {"cells":["Straße"], "query":"STRASSE", "match":true, "js":false},
+  {"cells":["AP12"], "query":"^ap", "match":true, "js":false}
+]

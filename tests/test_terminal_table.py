@@ -21,6 +21,27 @@ term = importlib.import_module(f"{PACKAGE}.term")
 
 
 class TableTests(unittest.TestCase):
+    def test_search_columns_use_public_display_order_and_final_text_before_clipping(self) -> None:
+        fields = {"cn": table.TableField("Client", max_width=6),
+                  "note": ["Note"], "state": ["State", "raw", lambda raw, text: "Připojen"]}
+        record = {"cn": "Pobočka_dlouhá", "note": "Ignored", "state": "internal", "key": "hidden"}
+        original = table.render_table_rows([record], fields)
+        limited = table.render_table_rows([record], fields, search_columns=[2, "cn", 0])
+        self.assertEqual(limited, original)
+        row = limited.rows[1]
+        self.assertIn("Ignored", row)
+        self.assertNotIn("dlouhá", row)
+        self.assertEqual(row.search_text, "Pobočka_dlouhá Připojen")
+        # Position refers to output order even with reordered numeric source keys.
+        rows = table.render_table_rows([["x", "y"]], {1: ["B"], 0: ["A"]}, search_columns=[0])
+        self.assertEqual(rows.rows[1].search_text, "y")
+        self.assertEqual(table.render_table_rows([record], fields, search_columns=[]).rows[1].search_text, "")
+
+    def test_invalid_search_columns_fail_even_before_rows_exist(self) -> None:
+        for invalid in ("cn", b"cn", ["other"], [True], [-1], [1], [0.0]):
+            with self.subTest(invalid=invalid), self.assertRaises((TypeError, ValueError)):
+                table.render_table_rows([], {"cn": ["CN"]}, search_columns=invalid)
+
     def test_table_width_shares_space_without_clipping_the_search_text(self) -> None:
         data = [["new21_dalas_ap1", "10.8.88.2", "OK"]]
         fields = {"cn": table.TableField("CN", max_width=24), "ip": ["IP"], "s": ["S"]}

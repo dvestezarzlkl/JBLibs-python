@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import importlib
+import json
 import sys
 import types
 import unittest
@@ -198,6 +199,94 @@ class RefreshTests(unittest.TestCase):
 
 
 class PagedSelectTests(unittest.TestCase):
+    def test_examples_shared_with_jb_fulltext_table(self) -> None:
+        table = importlib.import_module(f"{PACKAGE_NAME}.table")
+        cases = json.loads((ROOT / "tests" / "filter_examples.json").read_text(encoding="utf-8"))
+        menu = c_menu_module.c_menu([])
+        for case in cases:
+            with self.subTest(case=case):
+                fields = {i: table.TableField("Column", max_width=3) for i in range(len(case["cells"]))}
+                line = table.render_table_rows([case["cells"]], fields,
+                                              search_columns=case.get("columns")).rows[1]
+                menu.filterText = ("re:" if case.get("regex") else "") + case["query"]
+                self.assertEqual(menu.filter_matches(c_menu_module.c_menu_item(line)), case["match"])
+
+    def test_scope_is_local_and_never_uses_hidden_or_raw_data(self) -> None:
+        scope = c_menu_module.FilterScope
+        full = c_menu_module.c_menu([])
+        body = c_menu_module.c_menu([])
+        body.filterScope = scope.BODY
+        right = term_module.text_color("Připojen", term_module.en_color.GREEN)
+        item = c_menu_module.c_menu_item("Pobočka", "7", atRight=right, data="private")
+        self.assertIs(full.filterScope, scope.FULL)
+        for query, in_full, in_body in [
+            ("pripojen pobocka", True, False), ("re:pripojen$", True, False),
+            ("^pobocka$", False, True), ("private", False, False), ("7", False, False),
+        ]:
+            with self.subTest(query=query):
+                full.filterText = body.filterText = query
+                self.assertEqual(full.filter_matches(item), in_full)
+                self.assertEqual(body.filter_matches(item), in_body)
+        with self.assertRaises(TypeError):
+            body.filterScope = "everything"
+        self.assertIs(body.filterScope, scope.BODY)
+        full.filterText = "pobocka"
+        item.hidden = True
+        self.assertFalse(full.filter_matches(item))
+
+    def test_select_full_matches_only_permitted_columns_plus_right_value(self) -> None:
+        table = importlib.import_module(f"{PACKAGE_NAME}.table")
+        line = table.render_table_rows([["Pobočka", "Brno"]], {"cn": ["CN"], "city": ["City"]},
+                                       search_columns=["cn"]).rows[1]
+
+        class Label(str):
+            search_text = "private"
+
+        def run(menu: c_menu_module.c_menu) -> None:
+            for query, matches in [("pobocka online", True), ("Brno", False), ("private", False)]:
+                menu.filterText = query
+                menu.onShowMenu()
+                self.assertEqual(bool(menu.searchItem("1")[0]), matches)
+            self.assertFalse(menu.filter_matches(c_menu_module.c_menu_item(Label("public"))))
+
+        with patch.object(c_menu_module.c_menu, "run", run), patch.object(input_module, "reset"):
+            input_module.select(None, [input_module.select_item(line, atRight="Online")], itemsOnPage=1)
+
+    def test_scope_preserves_paging_fixed_actions_refresh_and_original_choice(self) -> None:
+        table = importlib.import_module(f"{PACKAGE_NAME}.table")
+        original, refreshed = object(), object()
+        fields = {"cn": table.TableField("CN", max_width=4), "state": ["State"]}
+
+        def choices(value: object) -> list:
+            heading, *rows = table.render_table_rows(
+                [["new21_ap1", "blocked"], ["new21_ap2", "blocked"]], fields,
+                search_columns=["cn"]).rows
+            return [c_menu_module.c_menu_item(heading, still=True),
+                    input_module.select_item(rows[0], "16", data=original, atRight="Office"),
+                    input_module.select_item(rows[1], "17", data=value, atRight="Remote"),
+                    input_module.select_item("Add", "n", still=True)]
+
+        def run(menu: c_menu_module.c_menu) -> None:
+            for expected in [[], [], ["16"]]:
+                menu.set_filter(None)
+                menu.onShowMenu()
+                self.assertEqual([x.choice for x in menu.menu if x.choice], expected + ["n"])
+            menu.next_page(None)
+            menu.onRefresh()
+            menu.onShowMenu()
+            self.assertEqual(menu.filterText, "ap NEW")
+            self.assertEqual(menu.menu[1].choice, "17")
+            self.assertEqual(menu.menu[1].atRight, "Remote")
+            self.assertTrue(menu.menu[0].still)
+            menu.accept(menu.menu[1])
+
+        with (patch.object(c_menu_module.c_menu, "run", run), patch.object(input_module, "cls"),
+              patch.object(input_module, "get_input", side_effect=["remote", "blocked", "ap NEW"])):
+            result = input_module.select(None, choices(original), itemsOnPage=1,
+                                         filterScope=c_menu_module.FilterScope.BODY,
+                                         refreshItems=lambda: choices(refreshed))
+        self.assertIs(result.item.data, refreshed)
+
     def test_fulltext_sees_complete_formatted_cells_and_right_text(self) -> None:
         table = importlib.import_module(f"{PACKAGE_NAME}.table")
         data = [["new21_kancelář_dlouhý_ap2", "internal-token"]]
@@ -261,7 +350,7 @@ class PagedSelectTests(unittest.TestCase):
         with (patch.object(c_menu_module.c_menu, "run", run),
               patch.object(input_module, "cls"),
               patch.object(input_module, "get_input", return_value="zdar")):
-            input_module.select(None, rows, itemsOnPage=1,
+            input_module.select(None, rows, itemsOnPage=1, filterScope=c_menu_module.FilterScope.BODY,
                                 filterMatch=lambda item, pattern: pattern.search(item.data))
 
     def test_still_preserves_order_filter_refresh_and_empty_actions(self) -> None:

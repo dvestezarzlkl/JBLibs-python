@@ -41,6 +41,10 @@ class DocumentationTests(unittest.TestCase):
             with self.subTest(block=index):
                 compile(code, 'c_menu.md', 'exec')
 
+    def test_filter_scope_and_column_examples(self) -> None:
+        self.example("def choose_host")
+        self.example("assert line.search_text", "table.md")
+
     def test_paged_table_example_returns_source_or_action(self) -> None:
         example = self.example("def profile_items", "table.md")
         for keys, expected in (

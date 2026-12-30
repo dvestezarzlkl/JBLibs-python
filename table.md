@@ -42,6 +42,35 @@ hodnotu. Použij ho například k obarvení stavu. `max_width` omezí hlavičku
 i data a při ořezu doplní výpustku. `align="right"` zarovná vpravo například
 velikost či port. Výchozí zarovnání je vlevo.
 
+## Sloupce pro F3
+
+`render_table_rows(..., search_columns=["cn", "ip"])` zobrazí všechny
+definované sloupce, ale do [hledání F3](c_menu.md#rozsah-f3) zařadí jen CN a IP.
+Lze zadat název pole z `fields` nebo pozici **ve výstupu od nuly**, stejně jako
+u `columns` v JBCore. Číslo označuje pozici i při změně pořadí zdrojových polí.
+Upřednostni stabilní jména, pokud se pořadí může změnit.
+
+```python
+from libs.JBLibs.table import TableField, render_table_rows
+
+fields = {"cn": TableField("CN", max_width=8), "state": ["Stav"], "ip": ["IP"]}
+heading, line = render_table_rows(
+    [["new21_dalas_ap1", "Online", "192.0.2.10"]], fields,
+    search_columns=["cn", "ip"],
+).rows
+assert line.search_text == "new21_dalas_ap1 192.0.2.10"
+```
+
+Vynechaný parametr nebo `None` zachová všechny formátované buňky i oddělovače.
+Při výběru sloupců se každá zvolená buňka použije jednou v pořadí tabulky,
+spojená s další mezerou. `[]` vyřadí všechny buňky, v režimu FULL lze stále
+hledat v `atRight`. Chybné jméno či pozice vyvolá `ValueError`.
+
+Do položky menu předej přímo `line`. Převod na běžný řetězec ztratí informaci
+o rozsahu a plném textu. Hledá se až po formátování a `on_done`, před ořezem,
+bez barev. Výběr sloupců neskrývá údaje na obrazovce. Citlivé hodnoty do
+řádku vůbec nevkládej nebo je maskuj už při formátování.
+
 ## Výběr v `c_menu` a textový výpis
 
 ```python
