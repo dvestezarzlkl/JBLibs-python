@@ -198,6 +198,72 @@ class RefreshTests(unittest.TestCase):
 
 
 class PagedSelectTests(unittest.TestCase):
+    def test_fulltext_sees_complete_formatted_cells_and_right_text(self) -> None:
+        table = importlib.import_module(f"{PACKAGE_NAME}.table")
+        data = [["new21_kancelář_dlouhý_ap2", "internal-token"]]
+        fields = {"cn": table.TableField("CN", max_width=9),
+                  "status": table.TableField("Stav", lambda _: "Platný", max_width=4)}
+        heading, line = table.render_table_rows(data, fields).rows
+        self.assertIsInstance(line, str)
+        self.assertNotIn("ap2", line)
+        self.assertNotIn("internal-token", line.search_text)
+        self.assertEqual(len(term_module.text_remove_terminal_ASCII_ESC(line)), 16)
+        original = object()
+
+        def run(menu) -> None:
+            for expected in [True, True, True, False, False]:
+                self.assertIsNone(menu.set_filter(None))
+                menu.onShowMenu()
+                self.assertEqual(bool(menu.searchItem("17")[0]), expected)
+                self.assertEqual(menu.menu[-1].choice, "n")
+            menu.onRefresh()
+            menu.onShowMenu()
+            self.assertFalse(menu.searchItem("17")[0])
+            self.assertIsNone(menu.set_filter(None))
+            menu.onShowMenu()
+            menu.accept(menu.menu[1])
+
+        def rows() -> list:
+            return [c_menu_module.c_menu_item(heading, still=True),
+                    input_module.select_item(line, "17", original),
+                    input_module.select_item("Add", "n", still=True)]
+
+        with (patch.object(c_menu_module.c_menu, "run", run),
+              patch.object(input_module, "cls"),
+              patch.object(input_module, "get_input", side_effect=[
+                  "new   ap", "PLATNY kancelar", "re:^new.*AP2", "internal-token", "ap3", "",
+              ])):
+            selected = input_module.select(None, rows(), itemsOnPage=50, refreshItems=rows)
+        self.assertIs(selected.item.data, original)
+        base = c_menu_module.c_menu()
+        with patch.object(base, "keyBind") as bind:
+            base.bind_filter("Find", "Search public fields")
+            self.assertEqual([call.args[0] for call in bind.call_args_list],
+                             [term_module.TerminalKey.F3.value, term_module.TerminalKey.F3_ALT.value])
+        with patch.object(input_module, "cls"), patch.object(input_module, "get_input", return_value="server připojen") as prompt:
+            base.set_filter(None)
+            self.assertEqual(prompt.call_args.kwargs["titleNote"], "Search public fields")
+            self.assertTrue(base.menuRecycle)
+        self.assertEqual(base.filterText, "server připojen")
+        self.assertTrue(base.filter_matches(c_menu_module.c_menu_item("Server", atRight="PRIPOJEN")))
+        self.assertFalse(c_menu_module.MenuFilter.compile("10.8.1").search("10x8y1"))
+
+    def test_filter_override_matches_explicit_field_and_skips_fixed_rows(self) -> None:
+        rows = [input_module.select_item("one", "1", "Praha"),
+                input_module.select_item("two", "2", "Žďár"),
+                input_module.select_item("add", "n", still=True)]
+
+        def run(menu) -> None:
+            menu.set_filter(None)
+            menu.onShowMenu()
+            self.assertEqual([x.choice for x in menu.menu], ["2", "n"])
+
+        with (patch.object(c_menu_module.c_menu, "run", run),
+              patch.object(input_module, "cls"),
+              patch.object(input_module, "get_input", return_value="zdar")):
+            input_module.select(None, rows, itemsOnPage=1,
+                                filterMatch=lambda item, pattern: pattern.search(item.data))
+
     def test_still_preserves_order_filter_refresh_and_empty_actions(self) -> None:
         original, refreshed = object(), object()
         add = object()

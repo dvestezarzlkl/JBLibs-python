@@ -86,6 +86,11 @@ popisku se identita objektu neurčuje. Položku bez volby vytvoř pomocí
 
 ## Stránkovaná tabulka
 
+Výstupní řádky jsou řetězce. Předej řádek přímo do select_item, aby F3 našlo
+i text za výpustkou. RenderedTableRow.search_text obsahuje zformátované buňky před
+zkrácením, po on_done a bez barev. Do výsledku nevkládej citlivé údaje ani
+do sloupce s max_width. render_table() pro tisk vrací jen viditelný text.
+
 Od JBLibs 1.3.2 nastav `still=True` na každé položce, kterou má
 [`select()`](c_menu.md#výběr-stránkování-filtr-a-checkboxy) ponechat na všech
 stránkách. Pořadí určuje seznam. F3 i velikost stránky se týkají jen
@@ -141,3 +146,5 @@ def choose_profile() -> dict[str, str] | str | None:
 Při F5 sestav celý seznam ze stejného aktuálního snímku. V aplikaci načti
 popisky z `lng`. Při ověření projdi první i poslední stránku, filtr s nulou
 výsledků, akci `n`, zrušení Esc a návrat původního objektu při shodě popisků.
+
+`TableField.max_width` omezí jeden sloupec. Volitelné `max_width` na `render_table_rows()` i `render_table()` omezí celou tabulku včetně oddělovačů. Například `max_width=110` krátí nejprve nejširší sloupce a ponechá krátkým jejich přirozenou šířku. V menu odečti z šířky terminálu místo pro kurzor a číslo volby. Do výsledku `max_row_width` se vždy vrací skutečná šířka. Vyhledávání vidí zformátovaný text před oběma limity.

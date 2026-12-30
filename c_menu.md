@@ -540,9 +540,24 @@ ESC vrátí objekt `selectReturn(item=None, calcWidth=...)`, nevypíše vybranou
 | `0` (výchozí) | Původní běžný výběr bez stránkování/filtru. |
 | celé číslo `1`–`100` | Vestavěné stránkování; PgUp/PgDn předchozí/další, Home/End první/poslední, F3 filtr. `bool` není platná velikost. |
 
-F3 používá regexp bez rozlišení velikosti a vyhledává v popiscích po odstranění
-barev a krajních mezer. Neplatný výraz i zrušení vstupu ponechají předchozí
-filtr. Prázdný vstup filtr smaže. Zkratky i `.data` zůstávají stabilní.
+F3 hledá všechna zadaná slova v libovolném pořadí, bez ohledu na velikost
+písmen a diakritiku. Například `new ap` najde `new21_dalas_ap1`. Zahrnuje
+popisek, text vpravo a celé formátované sloupce tabulky před zkrácením.
+Údaje z `.data` do hledání automaticky nevstupují. Prázdný dotaz filtr zruší.
+Esc a neplatný výraz zachovají předchozí filtr. Zkratky i data zůstávají stejné.
+
+Regulární výraz začni `re:`, například `re:^srv[0-9]+`. Kvůli starším zkratkám
+se u jednoslovného dotazu rozpozná také úvodní `^`, koncový `$`, `[` nebo `|`.
+Běžná IP adresa se hledá doslovně.
+
+Stránkovaný `select` váže F3 na `c_menu.set_filter`. Pro vlastní zdroj dat lze
+předat `filterMatch=lambda item, query: query.search(item.data.public_name)`.
+V potomkovi `c_menu` lze přepsat `filter_matches(item)` a `on_filter_changed()`,
+v konstruktoru zavolat `self.bind_filter(prompt, note)` pro obě podoby F3
+a při sestavení řádků použít `self.filter_matches(item)`. Pro tabulku,
+která filtruje před formátováním, použij `self.pattern.search(text)` nad
+vybranými veřejnými poli, pokud `self.pattern` není `None`. `self.filterText`
+obsahuje aktuální dotaz. Ve stránkovaném výběru jsou tyto kroky už zapojené.
 Filtr zahrne i odpovídající informační řádky. Běžné oddělovače a nadpisy
 sekcí se zobrazují pouze bez filtru.
 

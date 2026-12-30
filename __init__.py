@@ -1,4 +1,6 @@
-__version__ = "1.3.6"
+__version__ = "1.3.7"
+
+# 1.3.7: shared full-text menu search over complete formatted table rows.
 
 # 1.3.6: validate SSH import names via get_input and protect existing manager files.
 

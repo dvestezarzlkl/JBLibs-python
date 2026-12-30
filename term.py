@@ -1,4 +1,5 @@
 import enum
+from shutil import get_terminal_size  # Shared terminal dimensions, including redirected TTY fallback.
 import os
 import sys
 if os.name == 'nt':
@@ -26,6 +27,7 @@ class TerminalKey(str, enum.Enum):
     HOME = "\x1b[H"
     END = "\x1b[F"
     F3 = "\x1bOR"
+    F3_ALT = "\x1b[13~"
 
 
 def savePos() -> None:

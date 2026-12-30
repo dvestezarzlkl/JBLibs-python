@@ -3,11 +3,13 @@
 from .helper import loadLng
 from .lng.default import * 
 import json,sys
+import re
+import unicodedata
 loadLng()
 
 from typing import Callable, Any, Union, List, Tuple
 import traceback
-from .term import getKey,text_inverse,text_remove_terminal_ASCII_ESC,cls, text_color, en_color, print_processing_status
+from .term import TerminalKey, getKey,text_inverse,text_remove_terminal_ASCII_ESC,cls, text_color, en_color, print_processing_status
 from .helper import constrain
 from time import sleep, monotonic
 from contextvars import ContextVar
@@ -107,6 +109,41 @@ class onSelReturn:
     def hasError(self) -> bool:
         """Vrací True pokud je nastavena chybová hláška"""
         return bool(self.err)
+
+def _fold_filter(value: str) -> str:
+    """Fold display accents without changing regex escapes or interpreting data."""
+    plain = text_remove_terminal_ASCII_ESC(value)
+    return "".join(c for c in unicodedata.normalize("NFD", plain) if not unicodedata.combining(c))
+
+
+@dataclass(frozen=True)
+class MenuFilter:
+    """Match all space-separated terms in any order. re: selects regular expressions."""
+
+    pattern: str
+    terms: tuple[str, ...]
+    regex: re.Pattern[str] | None = None
+
+    @classmethod
+    def compile(cls, query: str) -> "MenuFilter":
+        expression = _fold_filter(query.strip())
+        if expression.startswith("re:"):
+            return cls(query, (), re.compile(expression[3:], re.IGNORECASE))
+        # Keep existing anchored and character-class shortcuts. Plain addresses,
+        # names and dotted version numbers are literal by default.
+        if not any(c.isspace() for c in expression) and (
+            expression.startswith("^") or expression.endswith("$") or "[" in expression or "|" in expression
+        ):
+            return cls(query, (), re.compile(expression, re.IGNORECASE))
+        return cls(query, tuple(expression.casefold().split()))
+
+    def search(self, text: str) -> bool:
+        folded = _fold_filter(text).strip()
+        if self.regex is not None:
+            return self.regex.search(folded) is not None
+        folded = folded.casefold()
+        return all(word in folded for word in self.terms)
+
 
 class c_menu_item:
     """ Třída reprezentující jednu položku menu """
@@ -263,6 +300,8 @@ class c_menu_item:
         """Nastaví label a upraví podle isTitle"""
         if not isinstance(value,str):
             value=str(value)
+        # A clipped RenderedTableRow carries its complete formatted text, never raw data.
+        self.filter_text: str = getattr(value, "search_text", value)
         # remove cr lf tab vpodstatě
         value = ''.join([i for i in value if not i in ["\n\r\t"] ])
         self._label = value
@@ -591,6 +630,56 @@ _idle_session: ContextVar[_MenuIdleSession | None] = ContextVar("menu_idle_sessi
 class c_menu:
     """ Třída reprezentující menu, doporučuje se extend s přepisem potřebných hodnot """
 
+    pattern: MenuFilter | re.Pattern[str] | None = None
+
+    _filter_prompt: str = ""
+    _filter_note: str = ""
+
+    def bind_filter(self, prompt: str = "", note: str = "") -> None:
+        """Enable the common F3 action on menus that present filterable rows."""
+        self._filter_prompt = prompt
+        self._filter_note = note
+        self.keyBind(TerminalKey.F3.value, self.set_filter)
+        self.keyBind(TerminalKey.F3_ALT.value, self.set_filter)
+
+    @property
+    def filterText(self) -> str:
+        return self.pattern.pattern if self.pattern is not None else ""
+
+    @filterText.setter
+    def filterText(self, query: str) -> None:
+        self.pattern = MenuFilter.compile(query.strip()) if query.strip() else None
+
+    def filter_matches(self, item: c_menu_item) -> bool:
+        """Override for domain-specific matching. Never index arbitrary item.data."""
+        if self.pattern is None:
+            return True
+        text = item.filter_text
+        if item.atRight:
+            text += " " + str(item.atRight)
+        return bool(self.pattern.search(text_remove_terminal_ASCII_ESC(text).strip()))
+
+    def set_filter(self, _item: c_menu_item | None) -> onSelReturn | None:
+        """Shared F3 prompt. ESC and invalid regex preserve the current view."""
+        from .input import cls, get_input
+
+        cls()
+        value = get_input(self._filter_prompt or TXT_SELECT_FILTER_PROMPT,
+                          accept_empty=True, maxLen=200, titleNote=self._filter_note)
+        if value is None:
+            return None
+        try:
+            self.filterText = value
+        except re.error:
+            return onSelReturn().errRet(TXT_SELECT_FILTER_INVALID)
+        self.on_filter_changed()
+        return None
+
+    def on_filter_changed(self) -> None:
+        """Rebuild the menu. A paged subclass can also reset its page index."""
+        self._selectedItem = None
+        self.menuRecycle = True
+
     globalTitle: Any = None
     """Globální titulní kontext společný pro všechny c_menu instance.
 
@@ -856,8 +945,8 @@ class c_menu:
         
         return ret
     
-    def keyBind(self, key:str, func:Callable[[],None]):
-        """Přidá registrovanou klávesu pro menu, která spustí funkci bez parametrů
+    def keyBind(self, key: str, func: Callable[[c_menu_item | None], onSelReturn | None]) -> None:
+        """Naváže na klávesu funkci, která obdrží vybranou položku nebo None.
         
         Parameters:
             key (str): klávesa pro spuštění funkce

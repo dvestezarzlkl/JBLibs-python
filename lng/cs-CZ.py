@@ -91,7 +91,7 @@ TXT_C_UNIT_noSystemd = "Na tomto systému není 'Systemd' k dispozici."
 
 TXT_SELECT_TITLE = "Vyberte z možností"
 TXT_SELECT_FILTER = "Filtr"
-TXT_SELECT_FILTER_PROMPT = "Filtr popisků (regulární výraz; prázdný = vše)"
+TXT_SELECT_FILTER_PROMPT = "Hledat všechna slova bez diakritiky (re: výraz, prázdné = vše)"
 TXT_SELECT_FILTER_INVALID = "Neplatný regulární výraz."
 TXT_SELECT_NO_MATCHES = "Žádné odpovídající položky."
 TXT_SELECT_COUNT = "Počet položek"

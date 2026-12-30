@@ -49,6 +49,17 @@ class TableResult(NamedTuple):
     max_row_width: int
 
 
+class RenderedTableRow(str):
+    """String for display with the same formatted cells before width clipping."""
+
+    search_text: str
+
+    def __new__(cls, label: str, search_text: str | None = None) -> "RenderedTableRow":
+        row = super().__new__(cls, label)
+        row.search_text = search_text if search_text is not None else label
+        return row
+
+
 class TableRowsResult(NamedTuple):
     rows: list[str]
     max_row_width: int
@@ -130,6 +141,7 @@ def _format_cell(raw: object, formatter: CellFormatter) -> str:
 
 def render_table_rows(
     rows: Iterable[TableRow], fields: Mapping[str | int, TableFieldSpec], *, separator: str = " | ",
+    max_width: int | None = None,
 ) -> TableRowsResult:
     """Render the header and data as individual rows and return their visible width.
 
@@ -137,15 +149,19 @@ def render_table_rows(
     position of named fields. A shorthand field is
     `[heading, format, on_done, max_width, align]` with optional trailing entries.
     The callback receives the original value and the formatted single-line
-    cell before clipping. Widths ignore terminal escape sequences.
+    cell before clipping. Widths ignore terminal escape sequences. If a
+    table-wide limit is given, shrink the widest columns first.
     """
     columns = tuple((key, _field(spec)) for key, spec in fields.items())
     if not columns:
         return TableRowsResult([], 0)
     separator = _inline(separator)
-    cells = [tuple(_clip(_inline(field.heading), field.max_width) for _, field in columns)]
+    separators = (len(columns) - 1) * _visible_width(separator)
+    if max_width is not None and (type(max_width) is not int or max_width < separators + len(columns)):
+        raise ValueError("Table width must fit separators and one character per field")
+    cells = [tuple(_inline(field.heading) for _, field in columns)]
     for row in rows:
-        values = []
+        values: list[str] = []
         for position, (key, field) in enumerate(columns):
             if isinstance(row, Mapping):
                 raw = row.get(key)
@@ -155,22 +171,34 @@ def render_table_rows(
             display = _format_cell(raw, field.format)
             if field.on_done is not None:
                 display = _inline(field.on_done(raw, display))
-            values.append(_clip(display, field.max_width))
+            values.append(display)
         cells.append(tuple(values))
-    widths = tuple(max(map(_visible_width, column)) for column in zip(*cells, strict=True))
+    widths: list[int] = []
+    for (_, field), column in zip(columns, zip(*cells, strict=True), strict=True):
+        natural = max(map(_visible_width, column))
+        widths.append(min(natural, field.max_width) if field.max_width else natural)
+    if max_width is not None and sum(widths) + separators > max_width:
+        remaining = max_width - separators
+        # Share the available space among wide fields after fitting smaller ones.
+        for count, index in enumerate(sorted(range(len(widths)), key=widths.__getitem__)):
+            widths[index] = min(widths[index], remaining // (len(widths) - count))
+            remaining -= widths[index]
     lines: list[str] = []
-    for row in cells:
+    for index, row in enumerate(cells):
         aligned: list[str] = []
         for cell, width, (_, field) in zip(row, widths, columns, strict=True):
+            cell = _clip(cell, width)
             padding = " " * (width - _visible_width(cell))
             aligned.append(padding + cell if field.align == "right" else cell + padding)
-        lines.append(separator.join(aligned))
-    return TableRowsResult(lines, sum(widths) + (len(widths) - 1) * _visible_width(separator))
+        line = separator.join(aligned)
+        lines.append(RenderedTableRow(line, text_remove_terminal_ASCII_ESC(separator.join(row))) if index else line)
+    return TableRowsResult(lines, sum(widths) + separators)
 
 
 def render_table(
     rows: Iterable[TableRow], fields: Mapping[str | int, TableFieldSpec], *, separator: str = " | ",
+    max_width: int | None = None,
 ) -> TableResult:
     """Render a table for printing using the same rows and width as render_table_rows()."""
-    lines, width = render_table_rows(rows, fields, separator=separator)
+    lines, width = render_table_rows(rows, fields, separator=separator, max_width=max_width)
     return TableResult("\n".join(lines), width)

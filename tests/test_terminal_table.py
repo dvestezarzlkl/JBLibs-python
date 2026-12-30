@@ -21,6 +21,19 @@ term = importlib.import_module(f"{PACKAGE}.term")
 
 
 class TableTests(unittest.TestCase):
+    def test_table_width_shares_space_without_clipping_the_search_text(self) -> None:
+        data = [["new21_dalas_ap1", "10.8.88.2", "OK"]]
+        fields = {"cn": table.TableField("CN", max_width=24), "ip": ["IP"], "s": ["S"]}
+        lines, width = table.render_table_rows(iter(data), fields, max_width=24)
+        self.assertEqual(width, 24)
+        self.assertEqual(lines[1], "new21_d… | 10.8.88… | OK")
+        self.assertIn("new21_dalas_ap1", lines[1].search_text)
+        self.assertEqual(table.render_table(data, fields, max_width=24), ("\n".join(lines), 24))
+        self.assertEqual(table.render_table_rows(data, fields, max_width=100),
+                         table.render_table_rows(data, fields))
+        with self.assertRaises(ValueError):
+            table.render_table(data, fields, max_width=6)
+
     def test_dictionary_rows_format_then_pass_original_value_to_callback(self) -> None:
         seen = []
 

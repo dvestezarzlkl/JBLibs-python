@@ -107,7 +107,7 @@ TXT_C_UNIT_noSystemd = "Systemd is not available on this system."
 
 TXT_SELECT_TITLE = "Select an option"
 TXT_SELECT_FILTER = "Filter"
-TXT_SELECT_FILTER_PROMPT = "Filter labels (regular expression; empty = all)"
+TXT_SELECT_FILTER_PROMPT = "Find all words, ignoring accents (re: pattern, empty = all)"
 TXT_SELECT_FILTER_INVALID = "Invalid regular expression."
 TXT_SELECT_NO_MATCHES = "No matching options."
 TXT_SELECT_COUNT = "Matches"

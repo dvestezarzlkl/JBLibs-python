@@ -27,3 +27,9 @@ Local verification: Ubuntu 24.04, Python 3.12: 278 baseline / 282 updated unit t
 passed, including PTY framing and restore. Windows Python 3.10: terminal suite
 55 tests passed, with the Unix-only PTY case skipped; native menu smoke also run.
 These are source regression checks, not a production SysApps deployment test.
+
+## Velikost terminálu
+
+Pro rozvržení použij `term.get_terminal_size(fallback=(120, 65))` ze standardní
+knihovny. Vlastnosti `columns` a `lines` udávají šířku a výšku v buňkách.
+Do limitu pro řádky započítej také záhlaví, nabídku akcí a patičku.

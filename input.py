@@ -10,7 +10,7 @@ loadLng()
 
 import re, getpass, importlib
 from ipaddress import ip_network
-from .c_menu import printBlock,onSelReturn,c_menu_block_items,c_menu_item
+from .c_menu import MenuFilter, printBlock,onSelReturn,c_menu_block_items,c_menu_item
 from typing import Union,Callable,Optional,Any
 from .format import cliSize
 from pathlib import Path
@@ -21,7 +21,7 @@ from typing import TYPE_CHECKING
 if TYPE_CHECKING:
     from .c_menu import c_menu_block_items
     
-__VERSION__ = "3.6.0"
+__VERSION__ = "3.7.0"
     
 confirm_choices: list[tuple[str, str]] = [
     ['y', TXT_INPUT_YES],
@@ -717,6 +717,7 @@ def select(
     processingText:str|None=None,
     itemsOnPage:int=0,
     refreshItems: Callable[[], list[select_item | c_menu_item | None]] | None = None,
+    filterMatch: Callable[[c_menu_item, MenuFilter], bool] | None = None,
 ) ->selectReturn:
     """Zobrazí seznam položek a čeká na výběr jedné z nich  
     POZOR, protože využívá menu, tak maže obrazovku
@@ -736,12 +737,13 @@ def select(
         processingText (str|None): okamžitá odezva po přijatém výběru. None použije
             TXT_PROCESSING_CHOICE, prázdný string ji vypne. {value}/%v% = label.
         itemsOnPage (int): 0 zachovává původní nestránkovaný výběr. 1–100
-            zapíná stránkování a filtr popisků (regexp, bez rozlišení velikosti).
+            zapíná stránkování a fulltext bez diakritiky (re: pro regulární výraz).
             PgUp/PgDn listují stránkami nebo rotují výběr na jediné stránce.
             Home/End přejdou na krajní stránky, F3 filtruje, F5 obnoví nabídku.
             Čísla/choice a data položek zůstávají stabilní při filtrování.
         refreshItems (Callable|None): volitelný provider nových položek při F5.
             Zachová filtr a platnou stránku; běžná navigace provider nevolá.
+        filterMatch: vlastní shoda pro běžné řádky při aktivním F3 filtru.
 
     Returns:
         selectReturn: item obsahuje vybraný c_menu_item nebo None při zrušení.
@@ -766,6 +768,8 @@ def select(
         ```
     """
     from .c_menu import c_menu,c_menu_item,onSelReturn,c_menu_block_items,c_menu_title_label
+    if filterMatch is not None and not callable(filterMatch):
+        raise ValueError('filterMatch must be callable or None')
     if refreshItems is not None and not callable(refreshItems):
         raise ValueError('refreshItems must be callable or None')
     if type(itemsOnPage) is not int or not 0 <= itemsOnPage <= 100:
@@ -845,7 +849,7 @@ def select(
                 super().__init__([], minMessageWidth, True, False, title, subTitle)
                 self.page = 0
                 self.pages = 1
-                self.pattern: re.Pattern[str] | None = None
+                self.pattern = None
                 self.accepted: c_menu_item | None = None
                 self.rows = tuple(menuItems)
                 for row in self.rows:
@@ -860,10 +864,9 @@ def select(
                     (TerminalKey.END.value, self.last_page),
                     ("\x1bOF", self.last_page),
                     ("\x1b[4~", self.last_page),
-                    (TerminalKey.F3.value, self.set_filter),
-                    ("\x1b[13~", self.set_filter),
                 ):
                     self.keyBind(key, action)
+                self.bind_filter()
 
             def onShowMenu(self) -> None:
                 # Positions preserve interleaved sections and equal-looking rows with different data.
@@ -881,7 +884,7 @@ def select(
                     if self.pattern is not None:
                         if row is None or isinstance(row, c_menu_title_label):
                             continue
-                        if not self.pattern.search(text_remove_terminal_ASCII_ESC(row.label).strip()):
+                        if not self.filter_matches(row):
                             continue
                     moving.append(index)
                 total = len(moving)
@@ -948,18 +951,13 @@ def select(
             def last_page(self, _item: c_menu_item | None) -> None:
                 self.refresh_page(self.pages - 1)
 
-            def set_filter(self, _item: c_menu_item | None) -> onSelReturn | None:
-                cls()
-                value = get_input(TXT_SELECT_FILTER_PROMPT, accept_empty=True, maxLen=200)
-                if value is None:
-                    return None
-                try:
-                    pattern = re.compile(value, re.IGNORECASE) if value else None
-                except re.error:
-                    return onSelReturn().errRet(TXT_SELECT_FILTER_INVALID)
-                self.pattern = pattern
+            def filter_matches(self, item: c_menu_item) -> bool:
+                if filterMatch is not None and isinstance(self.pattern, MenuFilter):
+                    return filterMatch(item, self.pattern)
+                return super().filter_matches(item)
+
+            def on_filter_changed(self) -> None:
                 self.refresh_page(0)
-                return None
 
             def accept(self, item: c_menu_item) -> onSelReturn | None:
                 if not item.enabled or not item.choice:

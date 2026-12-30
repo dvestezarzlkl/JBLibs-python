@@ -2,7 +2,9 @@
 
 Soubor pomocných knihoven pro python, changelog viz git změny
 
-v1.3.6
+v1.3.7
+
+F3 now matches all words in any order, including [text outside the visible column width](c_menu.md#výběr-stránkování-filtr-a-checkboxy). Use re: for regular expressions.
 
 For [tables in menus](table.md#stránkovaná-tabulka), put the column heading in
 the list immediately before the data and the actions below it. With
