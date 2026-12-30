@@ -810,109 +810,96 @@ class sshMng:
                 
     @staticmethod
     def _validate_ssh_public_key(key_text: str) -> bool:
-        """
-        Validuje SSH veřejný klíč.
-        
-        Parameters:
-            key_text (str): text klíče
-        Returns:
-            bool: True pokud je klíč platný
-        """
-        import tempfile, subprocess, os
+        """Accept one bare OpenSSH public line, with or without a trailing comment."""
+        from .ssh_security import parse_authorized_key_line
 
-        key_text = key_text.strip()
-        if not key_text.startswith(("ssh-", "ecdsa-")):
+        line = key_text.strip()
+        fields = line.split(maxsplit=2)
+        if len(fields) < 2 or not line.replace("\t", " ").isprintable():
             return False
-
-        path = None
+        # A comment is arbitrary text, not an authorized_keys option or a shell expression.
+        key = parse_authorized_key_line(" ".join(fields[:2]))
+        if not key or not key.valid or key.options or key.key_type != fields[0]:
+            return False
         try:
-            with tempfile.NamedTemporaryFile("w", delete=False) as f:
-                f.write(key_text + "\n")
-                path = f.name
-
-            subprocess.run(
-                ["ssh-keygen", "-lf", path],
-                check=True,
-                stdout=subprocess.DEVNULL,
-                stderr=subprocess.DEVNULL
+            result = subprocess.run(
+                ["ssh-keygen", "-lf", "-"], input=(line + "\n").encode("utf-8"),
+                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=10, check=False,
             )
-            return True
-        except Exception:
+            return result.returncode == 0
+        except (OSError, subprocess.SubprocessError):
             return False
-        finally:
-            if path and os.path.isfile(path):
-                try:
-                    os.remove(path)
-                except Exception:
-                    pass                
-    
+
     @staticmethod
-    def import_certificate(username:str)-> Union[str, None]:
-        """
-        Importuje SSH klíč do sshManager adresáře uživatele
-        - zažádá o vložení jména klíče: a-Z 0-9 _ -
-        - otestuje název existenece klíče
-        - Zavolá input password pro vložení dat klíče
-        - zkontroluje jeho validitu, že se jedná o platný SSH klíč - veřejný !
-        - uloží do sshManager adresáře, kde musí vytvořit dummy private key any nám pak fungovalo mazání přes managera
-        Parameters:
-            username (str): jméno uživatele
-        Returns:
-            str: chyba, pokud došlo k chybě
-            None: pokud OK
-        """
-        print(TXT_KEY_IMPORT_HEADER_TXT)
+    def _store_imported_key(parent: int, name: str, line: str, user: pwd.struct_passwd) -> None:
+        """Create the manager's public-only pair exclusively in the pinned directory."""
+        from .managed_fs import _leaf_stat
+
+        files = (
+            (name, b"DUMMY PRIVATE KEY - IMPORTED PUBLIC KEY ONLY\n", 0o600),
+            (name + ".pub", (line + "\n").encode("utf-8"), 0o644),
+        )
+        created: list[tuple[str, os.stat_result]] = []
+        try:
+            for leaf, content, mode in files:
+                fd = os.open(leaf, os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_WRONLY, 0o600, dir_fd=parent)
+                with os.fdopen(fd, "wb") as stream:
+                    created.append((leaf, os.fstat(fd)))
+                    stream.write(content)
+                    stream.flush()
+                    os.fchown(fd, user.pw_uid, user.pw_gid)
+                    os.fchmod(fd, mode)
+                    os.fsync(fd)
+            os.fsync(parent)
+        except BaseException:
+            for leaf, original in reversed(created):
+                current = _leaf_stat(parent, leaf)
+                if current is not None and os.path.samestat(current, original):
+                    os.unlink(leaf, dir_fd=parent)
+            raise
+
+    @staticmethod
+    def import_certificate(username: str) -> str | None:
+        """Import one public key into sshManager without enabling SSH access."""
+        from .managed_fs import ManagedFsError, _leaf_stat, _managed_path, _open_parent
+
         keyname = get_input(
-            f"{TXT_INP_PUB_KEY_KEYNAME}: ",
-            accept_empty=False,
-            rgx= lambda x: r"^[a-zA-Z0-9_-]+$".match(x),
-            errTx=TXT_INP_PUB_KEY_KEYNAME_ERR
+            TXT_INP_PUB_KEY_KEYNAME, titleNote=TXT_KEY_IMPORT_HEADER_TXT, accept_empty=False,
+            rgx=r"^[a-zA-Z0-9_-]+$", maxLen=251, errTx=TXT_INP_PUB_KEY_KEYNAME_ERR,
         )
         if not keyname:
             return TXT_ABORTED
-        
-        if sshMng.certExists(username, keyname):
-            log.error(f"Certificate for user {username} already exists.")
-            return TXT_SSH_MNG_009.format(key=keyname)
-        
-        print(TXT_INP_PUB_KEY_STREAM)
-        key_data = get_input(
-            f"{TXT_INP_PUB_KEY_STREAM_INLINE_TXT}:\n",
-            accept_empty=False,
-            rgx= lambda x: sshMng._validate_ssh_public_key(x),
-            errTx=TXT_INP_PUB_KEY_STREAM_FORMAT_ERR
-        )
-        if not key_data:
-            return TXT_ABORTED
-                
-        if not (ssh_manager_dir:=sshMng.getDirPath_sshManager(username,True)):
-            log.error(f"SSH Manager directory for user {username} does not exist.")
-            return TXT_SSH_MNG_008
-        
-        private_key_path = os.path.join(ssh_manager_dir, f"{keyname}")
-        public_key_path = f"{private_key_path}.pub"
-        
+
         try:
-            # Vytvoření dummy private key
-            with open(private_key_path, 'w') as f:
-                f.write("DUMMY PRIVATE KEY - IMPORTED PUBLIC KEY ONLY\n")
-            os.chmod(private_key_path, 0o600)
-            
-            # Uložení veřejného klíče
-            with open(public_key_path, 'w') as f:
-                f.write(key_data.strip() + '\n')
-            os.chmod(public_key_path, 0o644)
-            
-            subprocess.run(['chown', f"{username}:{username}", private_key_path, public_key_path], check=True)
-            
-            print(TXT_INP_PUB_KEY_SUCC_IMPORT.format(name=username, cert=keyname))
-            anyKey()
-        except Exception as e:
-            log.error(f"Error importing SSH key for user {username}: {e}", exc_info=True)
-            return f"{TXT_ERROR_OCCURRED}: {e}"
-        
+            user = pwd.getpwnam(username)
+            directory = sshMng.getDirPath_sshManager(username, True)
+            if not directory or directory != os.path.join(user.pw_dir, ".ssh", "sshManager"):
+                return TXT_SSH_MNG_008
+            with _open_parent(_managed_path(os.path.join(directory, keyname))) as (parent, name):
+                if any(_leaf_stat(parent, leaf) is not None for leaf in (name, name + ".pub")):
+                    return TXT_SSH_MNG_009.format(key=name)
+                key_data = get_input(
+                    TXT_INP_PUB_KEY_STREAM, titleNote=TXT_INP_PUB_KEY_STREAM_INLINE_TXT,
+                    accept_empty=False, rgx=sshMng._validate_ssh_public_key,
+                    errTx=TXT_INP_PUB_KEY_STREAM_FORMAT_ERR,
+                )
+                if not key_data:
+                    return TXT_ABORTED
+                current = pwd.getpwnam(username)
+                if ((current.pw_uid, current.pw_gid, current.pw_dir) != (user.pw_uid, user.pw_gid, user.pw_dir)
+                        or not os.path.samestat(os.fstat(parent), os.stat(directory, follow_symlinks=False))):
+                    return TXT_INP_PUB_KEY_CHANGED
+                sshMng._store_imported_key(parent, name, key_data.strip(), user)
+        except FileExistsError:
+            return TXT_SSH_MNG_009.format(key=keyname)
+        except (ManagedFsError, OSError, KeyError) as error:
+            log.error("SSH key import failed for %s (%s)", username, type(error).__name__)
+            return TXT_INP_PUB_KEY_WRITE_ERR
+
+        print(TXT_INP_PUB_KEY_SUCC_IMPORT.format(name=username, cert=keyname))
+        anyKey()
         return None
-    
+
     @staticmethod
     def checkKeyIncluded(username, fileName) -> bool:
         """

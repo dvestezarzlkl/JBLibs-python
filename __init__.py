@@ -1,4 +1,6 @@
-__version__ = "1.3.5"
+__version__ = "1.3.6"
+
+# 1.3.6: validate SSH import names via get_input and protect existing manager files.
 
 # 1.3.5 keeps complete descriptions in systemd unit listings.
 

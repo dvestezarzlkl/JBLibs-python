@@ -74,6 +74,22 @@ záznam nebo `None`. Zobrazení přebírá datový model bez surových logů.
 
 ## Spravované veřejné klíče
 
+Pro import z jbssh otevřete v detailu uživatele volbu **i**.
+`sshMng.import_certificate(username)` používá dva samostatné vstupy.
+
+1. Zadejte místní název bez přípony, například `moje_pc`. Platí písmena
+   A–Z a a–z, číslice, podtržítko a pomlčka. Samotné `q` zadání zruší.
+2. Vložte celý jednořádkový veřejný klíč OpenSSH z volby **c** v jbssh
+   nebo obsah souboru `.pub`. Komentář za klíčem je volitelný.
+
+Před zápisem se ověří formát, totožnost účtu a cílový adresář.
+Import vytvoří v `~/.ssh/sshManager` soubor `moje_pc.pub` a interní
+značku `moje_pc` pro položku **PUB**. Značka neobsahuje soukromý klíč.
+Existující soubor včetně neúplného páru nebo odkazu zůstane beze změny.
+Při úspěchu funkce vrací `None`, jinak text chyby nebo zrušení.
+Povolení přístupu přes `authorized_keys` je samostatná akce v detailu klíče.
+
+
 [ssh_authorized_keys](../ssh_authorized_keys.py) řeší atomickou aditivní
 správu jednoho `authorized_keys` podle domovského adresáře z NSS.
 
