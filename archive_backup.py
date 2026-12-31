@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import os
 import re
+import secrets
 import shutil
 import subprocess
 from dataclasses import dataclass
@@ -65,6 +66,78 @@ def _unique_archive_path(directory: Path, filename: str) -> Path:
         index += 1
 
 
+def list_directory_backups(directory: str | os.PathLike[str]) -> list[Path]:
+    """Published regular archives, newest first. Never follow links or list staging files."""
+    root = Path(directory)
+    if not root.is_dir() or root.is_symlink():
+        return []
+    entries: list[tuple[int, Path]] = []
+    for path in root.glob("*.7z"):
+        if path.name.startswith(".") or path.is_symlink():
+            continue
+        try:
+            if path.is_file():
+                entries.append((path.stat().st_mtime_ns, path))
+        except FileNotFoundError:
+            continue
+    return [path for _, path in sorted(entries, reverse=True)]
+
+
+def _password_input(password: str | None) -> bytes:
+    if password is None:
+        return b""
+    if not password or any(ch in password for ch in "\r\n\x00") or len(password.encode()) > 256:
+        raise ValueError("Invalid archive password.")
+    return (password + "\n").encode()
+
+
+def _read_archive(
+    archive: Path, command: list[str], password: str | None, *members: str
+) -> bytes:
+    if archive.is_symlink() or not archive.is_file():
+        raise ValueError("Expected a regular archive.")
+    proc = subprocess.run(
+        ["7z", *command, "-t7z", "-bsp0", "--", str(archive.absolute()), *members],
+        input=_password_input(password), capture_output=True,
+        timeout=180 if password is not None else None, check=False,
+    )
+    if proc.returncode:
+        # Never pass file contents, member names or password prompts to a log.
+        raise RuntimeError(f"7z verification failed ({proc.returncode}).")
+    return proc.stdout
+
+
+def verify_archive(archive: str | os.PathLike[str], *, password: str | None = None) -> None:
+    """Check all streams with 7z, disabling interactive password prompts."""
+    _read_archive(Path(archive), ["t", "-bso0"], password)
+
+
+def read_encrypted_member(
+    archive: str | os.PathLike[str], member: str, *, password: str, max_bytes: int
+) -> bytes:
+    """Read one encrypted file from a single-payload 7z. No archive paths touch disk."""
+    if not password or max_bytes <= 0 or not re.fullmatch(r"[a-zA-Z0-9._/-]+", member):
+        raise ValueError("Invalid archive request.")
+    if any(part in ("", ".", "..") for part in member.split("/")):
+        raise ValueError("Invalid member.")
+    path = Path(archive)
+    listing = _read_archive(path, ["l", "-ba", "-slt"], password).decode("utf-8")
+    files: list[dict[str, str]] = []
+    for block in listing.replace("\r\n", "\n").strip().split("\n\n"):
+        record = dict(line.split(" = ", 1) for line in block.splitlines() if " = " in line)
+        if record and record.get("Attributes", "")[:1] != "D":
+            files.append(record)
+    if len(files) != 1 or files[0].get("Path") != member or files[0].get("Encrypted") != "+":
+        raise ValueError("Unexpected archive layout or encryption.")
+    size = int(files[0].get("Size", "-1"))
+    if not 0 <= size <= max_bytes:
+        raise ValueError("Archive payload outside allowed size.")
+    data = _read_archive(path, ["x", "-so", "-bso0", "-spd"], password, member)
+    if len(data) != size:
+        raise ValueError("Incomplete archive payload.")
+    return data
+
+
 def create_directory_backup(
     source_dir: str | os.PathLike[str],
     destination_dir: str | os.PathLike[str],
@@ -75,6 +148,7 @@ def create_directory_backup(
     archive_mode: int = 0o600,
     owner_uid: int | None = None,
     owner_gid: int | None = None,
+    password: str | None = None,
 ) -> DirectoryBackupResult:
     """Create a timestamped 7z archive containing the complete source directory.
 
@@ -93,6 +167,7 @@ def create_directory_backup(
         archive_mode: Permissions enforced on the completed archive.
         owner_uid: Optional UID applied to destination/archive.
         owner_gid: Optional GID applied to destination/archive.
+        password: Encrypt headers and data. Passed on stdin only. Test before publication.
 
     Returns:
         DirectoryBackupResult with the final archive path and size.
@@ -126,19 +201,21 @@ def create_directory_backup(
     label = _safe_archive_label(archive_label or source.name)
     filename = ts.strftime(f"%Y-%m-%d_%H%M%S_{label}_backup.7z")
     final_path = _unique_archive_path(destination, filename)
-    temp_path = destination / f".{final_path.stem}.{os.getpid()}.partial.7z"
+    temp_path = destination / f".{final_path.stem}.{secrets.token_hex(12)}.partial.7z"
 
     try:
+        options = ["-mhe=on", "-p"] if password is not None else []
         proc = subprocess.run(
-            [seven_zip, "a", "-t7z", str(temp_path), source.name],
+            [seven_zip, "a", "-t7z", str(temp_path), *options, source.name],
+            input=_password_input(password),
             cwd=str(source.parent),
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
-            text=True,
+            timeout=180 if password is not None else None,
             check=False,
         )
         if proc.returncode != 0:
-            detail = (proc.stderr or proc.stdout or "").strip()
+            detail = "" if password is not None else (proc.stderr or proc.stdout or b"").decode(errors="replace").strip()
             raise RuntimeError(
                 f"7z backup failed with return code {proc.returncode}"
                 + (f": {detail}" if detail else "")
@@ -147,6 +224,15 @@ def create_directory_backup(
             raise RuntimeError("7z reported success but did not create the archive file.")
 
         temp_path.chmod(archive_mode)
+        if password is not None:
+            verify_archive(temp_path, password=password)
+            # Refuse publication if this 7z build silently wrote a readable header.
+            probe = subprocess.run(
+                [seven_zip, "l", "-t7z", "-bso0", "--", str(temp_path)],
+                input=b"", stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=30, check=False,
+            )
+            if probe.returncode == 0:
+                raise RuntimeError("Archive header was not encrypted.")
         if owner_uid is not None or owner_gid is not None:
             os.chown(
                 temp_path,

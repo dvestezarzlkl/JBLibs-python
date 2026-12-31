@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import shutil
+import subprocess
 import tempfile
 import unittest
 from datetime import datetime
@@ -105,6 +107,39 @@ class DirectoryBackupTests(unittest.TestCase):
                         source,
                         Path(tmp) / "backups",
                     )
+
+    @unittest.skipUnless(shutil.which("7z"), "requires 7z")
+    def test_encrypted_single_payload_is_bounded_and_secret_is_not_an_argument(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            stage = root / "snapshot"
+            stage.mkdir()
+            (stage / "manifest.json").write_bytes(b"fixture")
+            password = "disposable-pass-12345"
+            with patch.object(subprocess, "run", wraps=subprocess.run) as run:
+                result = archive_backup.create_directory_backup(stage, root / "out", password=password)
+                path = Path(result.path)
+                read = archive_backup.read_encrypted_member
+                self.assertEqual(read(path, "snapshot/manifest.json", password=password, max_bytes=7), b"fixture")
+                for call in run.call_args_list:
+                    self.assertNotIn(password, repr(call.args))
+                    probing_header = call.args[0][1] == "l" and "-bso0" in call.args[0]
+                    self.assertEqual(call.kwargs["input"], b"" if probing_header else (password + "\n").encode())
+            listing = subprocess.run(["7z", "l", str(path)], input=b"", capture_output=True)
+            self.assertNotEqual(listing.returncode, 0)
+            self.assertNotIn(b"manifest.json", listing.stdout)
+            with self.assertRaises(RuntimeError):
+                archive_backup.verify_archive(path, password="incorrect")
+            for name in ("../manifest.json", "snapshot/manifest.json", "missing"):
+                with self.assertRaises(ValueError):
+                    read(path, name, password=password, max_bytes=6)
+            plain = archive_backup.create_directory_backup(stage, path.parent)
+            with self.assertRaises(ValueError):
+                read(plain.path, "snapshot/manifest.json", password=password, max_bytes=50)
+            (path.parent / ".partial.7z").touch()
+            self.assertEqual(set(archive_backup.list_directory_backups(path.parent)), {path, Path(plain.path)})
+            with self.assertRaises(ValueError):
+                archive_backup.create_directory_backup(stage, path.parent, password="bad\nline")
 
     def test_backup_stats_are_recursive(self):
         with tempfile.TemporaryDirectory() as tmp:

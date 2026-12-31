@@ -71,6 +71,17 @@ with TemporaryDirectory() as work:
 
 ## Soubory a adresáře v archivu
 
+Pro přehled archivů použijte `list_directory_backups(directory)`. Vynechá
+odkazy a skryté rozpracované archivy. `verify_archive(path, password=...)`
+kontroluje celý archiv. Volitelný argument `password` při vytváření zálohy
+zapne i šifrování názvů a ověření před publikací. Heslo se předává přes
+standardní vstup. Nedávejte ho do argumentů programu ani do logů.
+
+Pro jediný zašifrovaný soubor použijte
+`read_encrypted_member(path, "snapshot/manifest.json", password=pw, max_bytes=limit)`.
+Vrací bajty do paměti, z archivu nevytváří soubory na disku. Volající odpovídá
+za důvěryhodné lokální úložiště, vazbu na instanci, validaci obsahu a obnovu.
+
 `archive_backup.create_directory_backup()` vyžaduje `7z` a existující
 zdrojový adresář. Cíl musí být mimo zdroj, aby se archiv nezahrnul sám do sebe.
 Zdrojový adresář je kořenovou položkou archivu. Výstup má časové označení

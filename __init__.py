@@ -1,4 +1,6 @@
-__version__ = "1.3.8"
+__version__ = "1.3.9"
+
+# 1.3.9: shared 7z listing, integrity checks and encrypted single-payload archives.
 
 # 1.3.8: F3 scope for menu labels, right-hand values and selected table fields.
 
