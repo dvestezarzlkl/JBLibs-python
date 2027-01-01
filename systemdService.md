@@ -20,6 +20,19 @@ generováno pomocí *ChatGPT 4o Canvas'
 
 ## Popis tříd
 
+### Výčet jednotek a souborů
+
+`c_service.s_units("openvpn*.service")` vrací načtené jednotky včetně instancí.
+`c_service.s_units_files("openvpn*.service")` vrací nainstalované soubory včetně
+šablon. Obě metody dědí služby i časovače z `c_unit`. Prázdný vzor nebo dotaz
+beze shody vrátí prázdný seznam. Selhání příkazu vyvolá `OSError`, aby sběr
+inventury dokázal odmítnout neúplný výsledek.
+
+Od 1.3.10 obě metody žádají úplný výpis bez záhlaví, legendy a stránkování
+v prostředí `LC_ALL=C`. Rozpoznají i starší výpis s odsazeným záhlavím
+na Ubuntu 20.04. Popis jednotky může obsahovat mezery. Chybějící popis
+nebo výchozí stav od výrobce se vrací jako prázdný řetězec.
+
 ### `c_unitsRetRow`
 
 Třída `c_unitsRetRow` slouží k reprezentaci řádku z výsledků příkazu `systemctl list-units`. Tento příkaz zobrazí informace o aktuálních jednotkách, které jsou na systému spuštěny nebo povoleny. Třída obsahuje atributy, jako jsou:

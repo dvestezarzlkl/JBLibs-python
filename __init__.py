@@ -1,4 +1,6 @@
-__version__ = "1.3.9"
+__version__ = "1.3.10"
+
+# 1.3.10: list systemd units and files independently of localized or indented headings.
 
 # 1.3.9: shared 7z listing, integrity checks and encrypted single-payload archives.
 

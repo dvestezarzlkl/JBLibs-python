@@ -5,7 +5,7 @@ from .helper import loadLng,haveSystemd
 loadLng()
 
 import subprocess,os
-from typing import List, Union, Dict
+from typing import Dict, Iterator, List, Literal, Union
 from datetime import datetime
 from enum import Enum
 from dateutil.parser import parse as parser_parse
@@ -13,8 +13,31 @@ from .format import strTime,strTimeUSec,bytesVal,bytesTx
 from .term import en_color,text_color
 from .jbjh import JBJH
 
+
+def _unit_listing(command: Literal["list-units", "list-unit-files"], pattern: str) -> Iterator[str]:
+    """Read plain systemd rows independent of locale, column widths and legend indentation."""
+    pattern = str(pattern).strip()
+    if not pattern:
+        return
+    result = subprocess.run(
+        ["systemctl", command, "--plain", "--all", "--no-legend", "--no-pager", "--full", "--", pattern],
+        capture_output=True, text=True, env={**os.environ, "LC_ALL": "C", "SYSTEMD_COLORS": "0"},
+    )
+    if result.returncode:
+        # Some systemd releases return 1 without a diagnostic for an unmatched file glob.
+        if (command == "list-unit-files" and result.returncode == 1
+                and not result.stdout.strip() and not result.stderr.strip()):
+            return
+        raise OSError(f"systemctl {command} failed (exit {result.returncode})")
+    for line in result.stdout.splitlines():
+        # A unit name includes a suffix. Ignore blanks and any legacy headings/footers.
+        fields = line.split(maxsplit=1)
+        if fields and "." in fields[0]:
+            yield line.strip()
+
+
 class c_unitsRetRow:
-    """ slouží pro zobrazení výsledků z show"""
+    """One runtime unit returned by systemctl list-units."""
     unit: str = ""
     load: str = ""
     active: str = ""
@@ -22,43 +45,27 @@ class c_unitsRetRow:
     description: str = ""
     
     def __init__(self, row: str | None = None) -> None:
-        # legacy like init
-        self.unit = self.unit
-        self.load = self.load
-        self.active = self.active
-        self.sub = self.sub
-        self.description = self.description
-        
-        if not row:
-            return
-        columns = row.split(maxsplit=4)
-        if len(columns) == 5:
-            self.unit, self.load, self.active, self.sub, self.description = columns
-    
+        columns = row.split(maxsplit=4) if row else []
+        if len(columns) >= 4:
+            self.unit, self.load, self.active, self.sub = columns[:4]
+            self.description = columns[4] if len(columns) == 5 else ""
+
+
 class c_unitsFilesRetRow:
-    """ slouží pro zobrazení výsledků z show"""
+    """One unit file with its current state and optional vendor preset."""
     unit_file: str = ""
     enabled_str: str = ""
     enabled:bool = False
     vendor_preset_str: str = ""
     vendor_preset: bool = False
     
-    def __init__(self,row:str=None)->None:
-        # legacy like init
-        self.unit_file = self.unit_file
-        self.enabled_str = self.enabled_str
-        self.enabled = self.enabled
-        self.vendor_preset_str = self.vendor_preset_str
-        self.vendor_preset = self.vendor_preset
-        
-        if not row:
-            return        
-        r=row.split(None,3)
-        if len(r)==3:
-            self.unit_file, self.enabled_str, self.vendor_preset_str = r
+    def __init__(self, row: str | None = None) -> None:
+        columns = row.split() if row else []
+        if len(columns) in (2, 3):
+            self.unit_file, self.enabled_str = columns[:2]
+            self.vendor_preset_str = columns[2] if len(columns) == 3 else ""
             self.vendor_preset = self.vendor_preset_str == "enabled"
-            self.enabled = self.enabled_str == "enabled"        
-
+            self.enabled = self.enabled_str == "enabled"
 
 
 class io_bytes(bytesVal):
@@ -505,34 +512,10 @@ class c_unit:
         return x[0] if len(x)==1 else None        
         
     @staticmethod
-    def s_units(serviceName:str) -> List[c_unitsRetRow]:
-        """
-        Používá `systemctl list-units` pro test existujících služeb.
-
-        Parameters:
-            serviceName (str): Název služby pro vyhledání.
-
-        Returns:
-            List[c_unitsRetRow]: Seznam řádků jednotek služby.
-        """
-                
-        n=str(serviceName).strip()
-        if n=="":
-            return []
-        result = subprocess.run(["systemctl", "list-units","--plain", "--all", n], capture_output=True, text=True)        
-        x=[]
-        header = False
-        for line in result.stdout.splitlines():
-            if line.strip()=="" or line.startswith("0 loaded"):
-                break
-            
-            if line.startswith("UNIT") and not header:
-                header = True
-                continue
-            else:
-                if header:
-                    x.append(c_unitsRetRow(line))
-        return x
+    def s_units(serviceName: str) -> list[c_unitsRetRow]:
+        """List loaded units matching a name or glob, including inactive instances."""
+        rows = (c_unitsRetRow(line) for line in _unit_listing("list-units", serviceName))
+        return [row for row in rows if row.unit]
     
     @staticmethod
     def next_params_toString(params:Union[ Dict[ str,str ],  Dict[ str, List[str] ] ]) -> str:
@@ -582,33 +565,10 @@ class c_unit:
         return x[0] if len(x)==1 else None
     
     @staticmethod
-    def s_units_files(serviceName:str) -> List[c_unitsFilesRetRow]:
-        """
-        Používá `systemctl list-unit-files` pro test existujících služeb.
-
-        Parameters:
-            serviceName (str): Název služby pro vyhledání.
-
-        Returns:
-            List[c_unitsFilesRetRow]: Seznam řádků jednotek souborů služby.
-        """
-                
-        n=str(serviceName).strip()
-        if n=="":
-            return []
-        result = subprocess.run(["systemctl", "list-unit-files","--plain", "--all", n], capture_output=True, text=True)        
-        x=[]
-        header = False
-        for line in result.stdout.splitlines():
-            if line.strip()=="" or line.startswith("0 loaded"):
-                break            
-            if line.startswith("UNIT FILE") and not header:
-                header = True
-                continue
-            else:
-                if header:
-                    x.append(c_unitsFilesRetRow(line))            
-        return x
+    def s_units_files(serviceName: str) -> list[c_unitsFilesRetRow]:
+        """List installed unit files matching a name or glob, including templates."""
+        rows = (c_unitsFilesRetRow(line) for line in _unit_listing("list-unit-files", serviceName))
+        return [row for row in rows if row.unit_file]
           
     def getServiceFilePath(self) -> str:
         return f"/etc/systemd/system/{self.name}"
