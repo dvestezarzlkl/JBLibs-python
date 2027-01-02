@@ -1,4 +1,6 @@
-__version__ = "1.3.10"
+__version__ = "1.3.11"
+
+# 1.3.11: audited logrotate plans and no-follow metadata for large log files.
 
 # 1.3.10: list systemd units and files independently of localized or indented headings.
 

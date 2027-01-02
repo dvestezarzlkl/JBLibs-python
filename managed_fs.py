@@ -29,6 +29,34 @@ class ManagedPathSnapshot:
     size: int = 0
 
 
+@dataclass(frozen=True)
+class ManagedPathInfo:
+    """No-follow metadata without reading file content; not a rollback snapshot."""
+
+    path: Path
+    kind: str
+    mode: int | None = None
+    uid: int | None = None
+    gid: int | None = None
+    size: int = 0
+    device: int = 0
+    inode: int = 0
+
+
+def inspect_managed_path(path: str | os.PathLike[str]) -> ManagedPathInfo:
+    """Inspect a regular file/directory safely, including logs larger than snapshot limits."""
+    target = _managed_path(path)
+    with _open_parent(target) as (parent_fd, name):
+        info = _leaf_stat(parent_fd, name)
+        if info is None:
+            return ManagedPathInfo(target, "missing")
+        if not (stat.S_ISDIR(info.st_mode) or stat.S_ISREG(info.st_mode)):
+            raise ManagedFsError("managed path must be missing, a regular file, or a directory")
+        return ManagedPathInfo(target, "directory" if stat.S_ISDIR(info.st_mode) else "file",
+                               stat.S_IMODE(info.st_mode), info.st_uid, info.st_gid,
+                               info.st_size, info.st_dev, info.st_ino)
+
+
 def _managed_path(path: str | os.PathLike[str]) -> Path:
     raw = os.fspath(path)
     if not isinstance(raw, str):

@@ -36,6 +36,11 @@ Unixová větev termios zůstává samostatná. Systémová správa serverů zů
 
 ## Soubory, disky, swap a zálohy
 
+Pro rotaci aplikačních logů použijte [logrotate.py](logrotate.md): typovaný
+`LogrotatePolicy`, audit konfliktů a kapacity, dry-run a atomický Apply bez
+restartu služby. `managed_fs.inspect_managed_path` poskytuje metadata velkých
+souborů bez načítání obsahu; nenahrazuje rollback snapshot.
+
 | Modul | Kdy jej použít a co garantuje |
 |---|---|
 | [fs_helper.py](fs_helper.py) | `getDir` a `c_fs_itm` pro seznam položek, `fs_menu` a `e_fs_menu_select` pro procházení a výběr s filtrováním, stránkami a volbou skrytých souborů. Formulář může použít přímo `input.selectFile` nebo `selectDir`. Viz [Readme_fs_helper.md](Readme_fs_helper.md). |

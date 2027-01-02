@@ -24,6 +24,7 @@ flowchart TD
     Files --> Backup["Archiv adresáře: archive_backup"]
     Files --> Device["Blokové zařízení: fs_utils, fs_smart_bkp, disk_shrink"]
     Files --> Swap["Swap a využití paměti: fs_swap, fs_swap_nfo"]
+    Files --> Logs["Audit a rotace logů bez restartu: logrotate"]
 
     Host --> Service["Služba nebo timer: systemdService"]
     Host --> UART["Sériový port a test: uart_tester"]
@@ -61,6 +62,9 @@ flowchart TD
 | Popsat požadovaný stav hostu a sestavit typovaný plán | [Desired-State](../desired_state.md) |
 
 ## Použití v projektu
+
+Pro audit, dry-run a instalaci pravidel rotace logů je vstupem
+[logrotate](../logrotate.md); aplikace vybírá logy a potvrzuje dopad.
 
 1. V [mapě modulů](../MODULES.md) dohledat vlastněný vstup a jeho
    referenční stránku. Při integraci zkontrolovat skutečnou signaturu

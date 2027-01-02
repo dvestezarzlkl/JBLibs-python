@@ -2,7 +2,11 @@
 
 Soubor pomocných knihoven pro python, changelog viz git změny
 
-v1.3.10
+v1.3.11
+
+[Logrotate](logrotate.md) provides typed audit, dry-run and guarded installation
+without service restarts. `managed_fs.inspect_managed_path` inspects metadata
+of large log files without reading their content.
 
 F3 searches public labels and right-hand values by default. Choose
 [`FilterScope.BODY`](c_menu.md#rozsah-f3) to ignore the right-hand value.
